@@ -1,16 +1,30 @@
 
+import { computed } from "vue";
+
 import type { DataObject } from "@/types/TableSheetData";
 import { CONST_TITLES } from "@/configs/CONFIG_CONST";
 import { normalize } from "@/utils/normalize";
 import { useUserData } from "@/stores/userDataStore";
+
 import type {
     TestRecord,
     TestUpdate,
 } from "@/services/supabase/userDataService";
 
-export const useTableTests = (
-    getClientsDemand: () => DataObject | null,
-) => {
+export type TestListRecord = TestRecord & {
+    contragentKey: string;
+    nomenclatureKey: string;
+};
+
+export type TestInput = {
+    contragent: string;
+    nomenclature: string;
+    testedAt: number;
+    comment: string;
+    isSuitable: boolean;
+};
+
+export const useTableTests = () => {
     const {
         tests,
         addTest: createTest,
@@ -21,19 +35,77 @@ export const useTableTests = (
     const getNomenclature = (row: DataObject): string =>
         normalize(row[CONST_TITLES.ONE_C_NOMENCLATURE]);
 
-    const getClientKey = (): string =>
-        normalize(
-            getClientsDemand()?.[CONST_TITLES.CONTRAGENT],
-        );
+    const getClientKey = (row: DataObject): string =>
+        normalize(row[CONST_TITLES.CURRENT_CLIENT]);
 
-    const getTestKey = (row: DataObject): string =>
+    const getTestKey = (
+        contragent: string,
+        nomenclature: string,
+    ): string =>
         JSON.stringify([
-            getClientKey(),
-            getNomenclature(row),
+            normalize(contragent),
+            normalize(nomenclature),
         ]);
 
-    const getTests = (row: DataObject): TestRecord[] =>
-        tests.value[getTestKey(row)] ?? [];
+    const getTests = (row: DataObject): TestRecord[] => {
+        const key = getTestKey(
+            getClientKey(row),
+            getNomenclature(row),
+        );
+
+        return tests.value[key] ?? [];
+    };
+
+    const getAllTests = computed<TestListRecord[]>(() =>
+        Object.entries(tests.value)
+            .flatMap(([key, records]) => {
+                let parsedKey: unknown;
+
+                try {
+                    parsedKey = JSON.parse(key);
+                } catch {
+                    return [];
+                }
+
+                if (
+                    !Array.isArray(parsedKey) ||
+                    typeof parsedKey[0] !== "string" ||
+                    typeof parsedKey[1] !== "string"
+                ) {
+                    return [];
+                }
+
+                const [contragentKey, nomenclatureKey] = parsedKey;
+
+                return records.map(record => ({
+                    ...record,
+                    contragentKey,
+                    nomenclatureKey,
+                }));
+            })
+            .sort((a, b) => b.testedAt - a.testedAt),
+    );
+
+    const addTestFor = async (input: TestInput): Promise<void> => {
+        const contragentKey = normalize(input.contragent);
+        const nomenclatureKey = normalize(input.nomenclature);
+
+        if (!contragentKey || !nomenclatureKey) {
+            throw new Error("Укажите клиента и номенклатуру");
+        }
+
+        if (!Number.isFinite(input.testedAt) || input.testedAt < 0) {
+            throw new Error("Некорректная дата тестирования");
+        }
+
+        await createTest(
+            contragentKey,
+            nomenclatureKey,
+            input.testedAt,
+            input.comment,
+            input.isSuitable,
+        );
+    };
 
     const addTest = async (
         row: DataObject,
@@ -41,22 +113,13 @@ export const useTableTests = (
         comment: string,
         isSuitable: boolean,
     ): Promise<void> => {
-        const contragentKey = getClientKey();
-        const nomenclatureKey = getNomenclature(row);
-
-        if (!contragentKey || !nomenclatureKey) return;
-
-        if (!Number.isFinite(testedAt) || testedAt < 0) {
-            throw new Error("Некорректная дата тестирования");
-        }
-
-        await createTest(
-            contragentKey,
-            nomenclatureKey,
+        await addTestFor({
+            contragent: getClientKey(row),
+            nomenclature: getNomenclature(row),
             testedAt,
             comment,
             isSuitable,
-        );
+        });
     };
 
     const editTest = async (
@@ -75,7 +138,9 @@ export const useTableTests = (
     return {
         tests,
         getTests,
+        getAllTests,
         addTest,
+        addTestFor,
         editTest,
         removeTest,
     };
