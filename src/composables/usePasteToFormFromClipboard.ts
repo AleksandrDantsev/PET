@@ -16,9 +16,9 @@ const getNomeclature = (text: string | undefined): string | null => {
     if (!text) return null;
 
     const args = [
-        ["1810", "1881", "BPF", "Oil", "PCO", "d=28", "38 мм", "48 мм", "-50"],
+        ["1810", "1881", "BPF", "Oil", "PCO", "d=28", "38 мм", "38мм", "48 мм", "48мм", "-50"],
         ["ручка", "крышка", "колпачок"],
-        ["гр.", "мешок"],
+        ["гр.", "гр", "мешок", "Resilux"],
     ].flat();
 
     for (const arg of args) {
@@ -128,6 +128,7 @@ export const usePasteIntoFormFromClipboard = () => {
             !result.client
         ) {
             message.error("Неверный формат данных в буфере обмена");
+            console.warn(result);
             return null;
         }
         message.success("");
