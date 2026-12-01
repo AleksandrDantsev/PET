@@ -43,9 +43,7 @@ const {
     () => props.searchedFields?.nomenclature,
 );
 
-const tableTests = useTableTests(
-    () => props.clientsDemand,
-);
+const tableTests = useTableTests();
 
 const searchQuery = defineModel<string>("searchQuery", {
     default: "",

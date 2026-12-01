@@ -345,9 +345,7 @@ export const useResultTableColumns = (
                         nomenclature || "-",
                     ),
 
-                    hasClientDemand()
-                        ? createTestIndicator(row)
-                        : null,
+                    createTestIndicator(row),
                 ]);
             },
         },
