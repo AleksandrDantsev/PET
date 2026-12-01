@@ -1,4 +1,4 @@
-import type { IGoogleTableData } from "@/types/TableSheetData.types"
+import type { IGoogleTableData } from "../types/TableSheetData"
 import { valuesToColumns } from "./dataHandlers";
 
 const ch = {
@@ -27,7 +27,7 @@ const ch = {
     },
 
     getConfigManagersBranchList(
-        data: IGoogleTableData
+        data: IGoogleTableData | null
     ): Record<string, string> | null {
         if (!data?.values) return null;
 
@@ -40,50 +40,135 @@ const ch = {
 
         if (!managers || !branches) return null;
 
+        const normalize = (value: string | number): string =>
+            String(value)
+                .normalize("NFC")
+                .trim()
+                .replace(/\s+/g, " ");
+
+        const normalizeKey = (value: string): string =>
+            normalize(value)
+                .toLocaleLowerCase("ru-RU")
+                .replace(/ё/g, "е");
+
         const result: Record<string, string> = {};
+        const seenManagers = new Set<string>();
 
         managers.forEach((manager, index) => {
-            if (String(manager).trim() === "") return;
+            const normalizedManager = normalize(manager as string);
 
-            result[String(manager).trim()] = String(branches[index] ?? "");
+            if (!normalizedManager) return;
+
+            const managerKey = normalizeKey(normalizedManager);
+
+            // Не допускаем логические дубли менеджеров.
+            if (seenManagers.has(managerKey)) return;
+
+            const normalizedBranch = normalize((branches[index] ?? "") as string);
+
+            seenManagers.add(managerKey);
+            result[normalizedManager] = normalizedBranch;
         });
 
         return result;
     },
 
-    getConfigContragentsList(data: IGoogleTableData): Record<string, {
-        branch: string;
-        manager: string;
-    }> | null {
+    getConfigContragentsList(
+        data: IGoogleTableData | null,
+    ): Record<
+        string,
+        {
+            branch: string;
+            manager: string;
+            holding?: string;
+        }
+    > | null {
         if (!data?.values) return null;
 
         const columnsData = valuesToColumns(data);
 
+        if (!columnsData) return null;
+
+        const clients = columnsData["КЛИЕНТЫ1"];
+        const branches = columnsData["ФИЛИАЛ1"];
+        const managers = columnsData["МЕНЕДЖЕРЫ КЛИЕНТОВ1"];
+        const holding = columnsData["ХОЛДИНГ1"];
+
+        if (!clients || !branches || !managers) return null;
+
+        type Contragent = {
+            branch: string;
+            manager: string;
+            holding?: string;
+        };
+
+        const grouped = new Map<string, Contragent[]>();
+
+        clients.forEach((client, index) => {
+            const normClient = String(client ?? "").trim();
+
+            if (
+                normClient === "" ||
+                !branches[index] ||
+                !managers[index]
+            ) {
+                return;
+            }
+
+            const entry: Contragent = {
+                branch: String(branches[index] ?? ""),
+                manager: String(managers[index] ?? ""),
+            };
+
+            if (holding) {
+                entry.holding = String(holding[index] ?? "").trim();
+            }
+
+            const entries = grouped.get(normClient) ?? [];
+            entries.push(entry);
+            grouped.set(normClient, entries);
+        });
+
+        const result: Record<string, Contragent> = {};
+
+        grouped.forEach((entries, client) => {
+            if (entries.length === 1) {
+                result[client] = entries[0];
+                return;
+            }
+
+            const uniqueHoldings = new Set(
+                entries.map(entry => entry.holding ?? ""),
+            );
+
+            if (uniqueHoldings.size > 1) {
+                result[client] =
+                    entries.find(entry => entry.holding !== client) ??
+                    entries[0];
+            } else {
+                result[client] = entries[0];
+            }
+        });
+        return result;
+    },
+
+    getZnurTypes(
+        data: IGoogleTableData | null
+    ): Array<string | number | boolean> | null {
+        if (!data?.values) return null;
+
+        const columnsData = valuesToColumns(data);
+        // console.log(columnsData)
         if (!columnsData) {
             return null;
         }
 
-        const clients = columnsData["КЛИЕНТЫ"];
-        const branches = columnsData["ФИЛИАЛ"];
-        const managers = columnsData["МЕНЕДЖЕРЫ КЛИЕНТОВ"];
+        const columnZnur = columnsData["ТИПЫ ЗНУР"];
 
-        if (!clients || !branches || !managers) return null;
-
-        const result: Record<string, {
-            branch: string;
-            manager: string;
-        }> = {};
-
-        clients.forEach((client, index) => {
-            if (String(client).trim() === "") return;
-
-            result[String(client).trim()] = {
-                branch: String(branches[index] ?? ""),
-                manager: String(managers[index] ?? "")
-            };
-        });
-
-        return result;
+        if (!columnZnur) {
+            return null;
+        }
+        return columnZnur;
     }
 }
 
@@ -93,4 +178,5 @@ export const {
     getConfigConst,
     getConfigManagersBranchList,
     getConfigContragentsList,
+    getZnurTypes,
 } = ch;

@@ -12,7 +12,26 @@ export const LocalStorage = {
             return null;
         }
     },
+
     save: function <T>(key: string, data: T): void {
-        localStorage.setItem(key, JSON.stringify(data));
-    }
-}
+        try {
+            localStorage.setItem(key, JSON.stringify(data));
+        } catch (error) {
+            console.error(
+                `Не удалось сохранить данные в localStorage (${key}):`,
+                error,
+            );
+        }
+    },
+
+    remove: function (key: string): void {
+        try {
+            localStorage.removeItem(key);
+        } catch (error) {
+            console.error(
+                `Не удалось удалить данные из localStorage (${key}):`,
+                error,
+            );
+        }
+    },
+};

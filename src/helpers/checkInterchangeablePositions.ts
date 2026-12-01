@@ -5,11 +5,6 @@ interface IRangeGrams {
     to: string | number | null | undefined;
 }
 
-interface IBestMatch {
-    index: number;
-    similarity: number;
-}
-
 interface ICheckConditionsFuncs {
     checkContragent(
         listName: string | null | undefined,
@@ -54,184 +49,80 @@ const check: ICheckConditionsFuncs = {
         listName: string | null | undefined,
         inputName: string | null | undefined
     ): boolean {
-        if (!listName || !inputName) {
+        if (!listName?.trim() || !inputName?.trim()) {
             return false;
         }
 
         const normalize = (text: string): string =>
-            String(text)
+            text
                 .toLowerCase()
                 .replace(/ё/g, "е")
                 .replace(/[()[\]{},.;:"'«»]/g, " ")
-                .replace(/\b(ип|ооо|ао|зао|пао|оао)\b/g, " ")
                 .replace(/\s+/g, " ")
                 .trim();
 
-        const getWords = (text: string): string[] =>
-            normalize(text)
-                .split(" ")
-                .filter(Boolean);
+        const a = normalize(listName);
+        const b = normalize(inputName);
 
         const levenshtein = (a: string, b: string): number => {
-            if (a === b) return 0;
-
-            if (!a.length) return b.length;
-            if (!b.length) return a.length;
-
-            let prev = Array.from(
+            const row = Array.from(
                 { length: b.length + 1 },
                 (_, i) => i
             );
 
             for (let i = 1; i <= a.length; i++) {
-                const curr: number[] = [i];
+                let diagonal = row[0];
+                row[0] = i;
 
                 for (let j = 1; j <= b.length; j++) {
-                    const cost =
-                        a[i - 1] === b[j - 1]
-                            ? 0
-                            : 1;
+                    const above = row[j];
 
-                    curr[j] = Math.min(
-                        curr[j - 1] + 1,
-                        prev[j] + 1,
-                        prev[j - 1] + cost
-                    );
-                }
-
-                prev = curr;
-            }
-
-            return prev[b.length];
-        };
-
-        const getWordSimilarity = (
-            a: string,
-            b: string
-        ): number => {
-            if (a === b) {
-                return 1;
-            }
-
-            const maxLength = Math.max(
-                a.length,
-                b.length
-            );
-
-            if (maxLength < 5) {
-                return 0;
-            }
-
-            const distance = levenshtein(a, b);
-
-            const similarity =
-                1 - distance / maxLength;
-
-            if (maxLength <= 6) {
-                return distance <= 1
-                    ? similarity
-                    : 0;
-            }
-
-            if (maxLength <= 10) {
-                return distance <= 2
-                    ? similarity
-                    : 0;
-            }
-
-            return distance <= 2
-                ? similarity
-                : 0;
-        };
-
-        const listWords = getWords(listName);
-        const inputWords = getWords(inputName);
-
-        if (!listWords.length || !inputWords.length) {
-            return false;
-        }
-
-        const normalizedList = normalize(listName);
-        const normalizedInput = normalize(inputName);
-
-        if (normalizedList === normalizedInput) {
-            return true;
-        }
-
-        if (normalizedInput.includes(normalizedList)) {
-            return true;
-        }
-
-        let matchedCount = 0;
-        let totalSimilarity = 0;
-
-        const usedInputIndexes = new Set<number>();
-
-        for (const listWord of listWords) {
-            let bestMatch: IBestMatch | null = null;
-
-            for (let i = 0; i < inputWords.length; i++) {
-                if (usedInputIndexes.has(i)) {
-                    continue;
-                }
-
-                const inputWord = inputWords[i];
-
-                const similarity =
-                    getWordSimilarity(
-                        listWord,
-                        inputWord
+                    row[j] = Math.min(
+                        row[j] + 1,
+                        row[j - 1] + 1,
+                        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1)
                     );
 
-                if (
-                    similarity > 0 &&
-                    (
-                        !bestMatch ||
-                        similarity > bestMatch.similarity
-                    )
-                ) {
-                    bestMatch = {
-                        index: i,
-                        similarity,
-                    };
+                    diagonal = above;
                 }
             }
 
-            if (bestMatch) {
-                matchedCount++;
-                totalSimilarity += bestMatch.similarity;
+            return row[b.length];
+        };
 
-                usedInputIndexes.add(
-                    bestMatch.index
-                );
-            }
-        }
+        const maxLength = Math.max(a.length, b.length);
+        const maxDistance = maxLength <= 10
+            ? 1
+            : Math.floor(maxLength * 0.08);
 
-        const coverage =
-            matchedCount / listWords.length;
-
-        if (coverage < 1) {
-            return false;
-        }
-
-        const averageSimilarity =
-            totalSimilarity / matchedCount;
-
-        return averageSimilarity >= 0.8;
+        return levenshtein(a, b) <= maxDistance;
     },
 
     checkStandart: function (
         listStandart: string | null | undefined,
-        inputStandartArr:
-            | string
-            | string[]
-            | null
-            | undefined
+        inputStandartArr: string | string[] | null | undefined
     ): boolean {
-        if (
-            listStandart == null ||
-            inputStandartArr == null
-        ) {
+        if (listStandart == null || inputStandartArr == null) {
+            return false;
+        }
+
+        const excludedStandarts = ["oil", "масло", "bpf"];
+
+        const normalizeStandart = (standard: string): string => {
+            if (
+                excludedStandarts.some((item) =>
+                    standard.toLowerCase().includes(item)
+                )
+            ) {
+                return standard.trim().toLowerCase();
+            }
+
+            return standard.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".") ?? "";
+        };
+
+        const normalizedList = normalizeStandart(listStandart);
+
+        if (!normalizedList) {
             return false;
         }
 
@@ -239,63 +130,105 @@ const check: ICheckConditionsFuncs = {
             ? inputStandartArr
             : [inputStandartArr];
 
-        const normalizedList =
-            ih.normalize(listStandart);
-
-        if (!normalizedList) {
-            return false;
-        }
-
-        return standards.some((elem) => {
-            const normalizedElem =
-                ih.normalize(elem);
+        return standards.some((standard) => {
+            const normalizedStandard = normalizeStandart(standard);
 
             return (
-                normalizedElem &&
-                normalizedList.includes(normalizedElem)
+                normalizedStandard !== "" &&
+                normalizedStandard === normalizedList
             );
         });
     },
 
     checkIncludeColors: function (
-        arrColors:
-            | string
-            | string[]
-            | null
-            | undefined,
-        arrInputColors:
-            Array<string | null | undefined>
+        arrColors: string | string[] | null | undefined,
+        arrInputColors: Array<string | null | undefined>
     ): boolean {
-        if (!arrInputColors) {
+        if (!Array.isArray(arrInputColors) || !arrColors) {
             return false;
         }
 
         const colors = (
-            Array.isArray(arrColors)
-                ? arrColors
-                : [arrColors]
-        ).filter(Boolean) as string[];
+            Array.isArray(arrColors) ? arrColors : [arrColors]
+        )
+            .filter(color => Boolean(color?.trim()))
+            .map(color => ih.normalize(color));
 
-        const inputColors =
-            arrInputColors.filter(Boolean) as string[];
+        const inputs = arrInputColors
+            .filter(input => Boolean(input?.trim()))
+            .map(input => ih.normalize(input));
 
-        return inputColors.some((inputColor) => {
-            const normalizedInput =
-                ih.normalize(inputColor);
+        if (!colors.length || !inputs.length) {
+            return false;
+        }
 
-            if (!normalizedInput) {
-                return false;
+        const interchangeableColorGroups = [
+            ["син", "голуб", "бесцветн"],
+        ];
+
+        const areColorsEquivalent = (
+            a: string,
+            b: string
+        ): boolean => {
+            if (a === b) {
+                return true;
             }
 
-            return colors.some((color) => {
-                const normalizedColor =
-                    ih.normalize(color);
+            return interchangeableColorGroups.some(
+                group => group.includes(a) && group.includes(b)
+            );
+        };
 
-                return (
-                    normalizedColor &&
-                    normalizedInput.includes(
-                        normalizedColor
-                    )
+        const compositePattern = /бело[-\s]+желт/g;
+
+        return inputs.some(input => {
+            const composites = input.match(compositePattern) ?? [];
+
+            const inputWithoutComposite = input.replace(
+                compositePattern,
+                " "
+            );
+
+            const inputColors = ih.getColor(inputWithoutComposite);
+
+            const normalizedInputColors = [
+                ...inputColors,
+                ...composites.map(() => "бело-желт"),
+            ];
+
+            return colors.some(color => {
+                if (!color) {
+                    return false;
+                }
+
+                if (color === "бел-желт") {
+                    return normalizedInputColors.includes("бело-желт");
+                }
+
+                if (
+                    color === "бел" &&
+                    normalizedInputColors.includes("бело-желт")
+                ) {
+                    return normalizedInputColors.some(
+                        inputColor =>
+                            inputColor !== "бело-желт" &&
+                            inputColor === color
+                    );
+                }
+
+                if (
+                    color === "желт" &&
+                    normalizedInputColors.includes("бело-желт")
+                ) {
+                    return normalizedInputColors.some(
+                        inputColor =>
+                            inputColor !== "бело-желт" &&
+                            inputColor === color
+                    );
+                }
+
+                return normalizedInputColors.some(
+                    inputColor => areColorsEquivalent(color, inputColor)
                 );
             });
         });
@@ -312,6 +245,7 @@ const check: ICheckConditionsFuncs = {
             | null
             | undefined
     ): boolean {
+
         if (
             objRangeGrams?.from == null ||
             objRangeGrams?.to == null ||

@@ -2,7 +2,7 @@ type ProductType = "крышка" | "колпачок" | "ручка" | "пре�
 
 interface IProductDescription {
     type: ProductType | null;
-    standart: string[] | null;
+    standard: string[] | null;
     grams: number | null;
     color: string[];
     attachment: number | null;
@@ -12,7 +12,7 @@ interface IProductDescription {
 
 interface IPET {
     getType(nomenclature: string | null | undefined): ProductType | null;
-    getStandart(nomenclature: string | null | undefined): string[] | null;
+    getStandard(nomenclature: string | null | undefined): string[] | null;
     getGrams(nomenclature: string | null | undefined): number | null;
     toNumGr(text: string | number | null | undefined): number;
     getColor(nomenclature: string | null | undefined): string[];
@@ -32,6 +32,8 @@ const ih: IPET = {
 
         const text = this.normalize(nomenclature);
 
+        if (text.includes("пробка")) return "крышка";
+
         const type: ProductType | undefined = [
             "крышка",
             "колпачок",
@@ -41,7 +43,7 @@ const ih: IPET = {
         return type ?? "преформа";
     },
 
-    getStandart: function (
+    getStandard: function (
         nomenclature: string | null | undefined
     ): string[] | null {
         if (!nomenclature) return null;
@@ -49,76 +51,83 @@ const ih: IPET = {
         const productType = this.getType(nomenclature);
         const text = this.normalize(nomenclature);
 
-        const base = ["1810", "1881", "38", "48"];
-        let standarts: string[] = [];
+        const base = ["1810", "1881", "38", "48", "Oil", "Масло"];
+
+        const standard28 = ["d=28", "28 мм", "28мм", "28 mm", "28mm"];
+        const standard45 = ["d=45", "45 мм", "45мм", "45 mm", "45mm"];
+
+        let standards: string[] = [];
 
         if (productType === "преформа") {
-            standarts = ["BPF", "Oil", ...base];
+            standards = ["BPF", ...base];
         }
 
         if (productType === "крышка") {
-            standarts = ["d=45", "5 л", "КВ-38", "КВ-5", ...base];
+            standards = ["КВ-50", ...standard28, ...standard45, ...base];
         }
 
         if (productType === "ручка") {
-            standarts = ["d=28", "d=45", "РПБ-50", "SH", ...base];
+            standards = ["РПБ-50", ...standard28, ...standard45, ...base];
         }
 
         if (productType === "колпачок") {
-            standarts = ["1881", "28 mm"];
+            standards = ["1881", "28 mm"];
         }
 
-        return standarts.filter((item) =>
-            text.includes(item.toLowerCase())
-        );
+        const found = standards.filter((item) => {
+            const standard = item.toLowerCase();
+
+            if (/^\d+$/.test(standard)) {
+                return new RegExp(
+                    `(?<!\\d)${standard}(?!\\d)`
+                ).test(text);
+            }
+
+            return text.includes(standard);
+        });
+
+        if (found.some((item) => (item.includes("45") || item.includes("50"))) 
+                && !found.includes("48")) {
+            found.push("48");
+        }
+        if (found.some((item) => item.includes("Масло"))
+                && !found.includes("oil")) {
+            found.push("oil");
+        }
+        return [...new Set(found)];
     },
 
     getGrams: function (
         nomenclature: string | null | undefined
     ): number | null {
-        if (!nomenclature) return null;
+        if (!nomenclature?.trim()) return null;
 
-        const text = String(nomenclature);
-
-        const gramsMatch = text.match(
-            /(\d+(?:[,.]\d+)?)\s*гр\b/i
+        const gramsMatch = nomenclature.match(
+            /(?<![\d.,])(\d+(?:[,.]\d+)?)\s*гр\.?(?!\p{L})/iu
         );
 
-        if (gramsMatch) {
-            return Number(
-                gramsMatch[1].replace(",", ".")
-            );
-        }
+        if (!gramsMatch) return null;
 
-        const matches = text.match(
-            /(?<!\d)\d{2}(?!\d)/g
+        const grams = Number(
+            gramsMatch[1].replace(",", ".")
         );
 
-        if (!matches) {
-            return null;
-        }
-
-        const validMatches = matches.filter(
-            (match) => !["38", "48"].includes(match)
-        );
-
-        return Number(
-            validMatches.length
-                ? validMatches[0]
-                : matches[0]
-        );
+        return Number.isFinite(grams) ? grams : null;
     },
+
 
     toNumGr: function (
         text: string | number | null | undefined
     ): number {
         if (text == null || text === "") return NaN;
 
-        const value = Number(
-            String(text)
-                .trim()
-                .replace(",", ".")
-        );
+        const normalized = String(text)
+            .trim()
+            .replace(",", ".");
+
+        if (!normalized) return NaN;
+
+        const value = Number(normalized);
 
         return Number.isFinite(value) ? value : NaN;
     },
@@ -137,6 +146,7 @@ const ih: IPET = {
             "желт",
             "зелен",
             "коричнев",
+            "золот",
             "красн",
             "оранжев",
             "розов",
@@ -148,13 +158,27 @@ const ih: IPET = {
             "бирюз",
         ];
 
-        const text = String(nomenclature)
+        const text = nomenclature
             .toLowerCase()
             .replaceAll("ё", "е");
 
-        return colors.filter((color) =>
+        const found = colors.filter((color) =>
             text.includes(color)
         );
+
+        if (found.includes("бело-желт")) {
+            return found.filter((color) => {
+                if (color === "бел") return false;
+
+                if (color === "желт") {
+                    return /(?<![а-я])желт/.test(text.replace(/бело-желт/g, ""));
+                }
+
+                return true;
+            });
+        }
+
+        return found;
     },
 
     getAttachment: function (
@@ -197,7 +221,7 @@ const ih: IPET = {
             const value = supplier.toLowerCase();
 
             return new RegExp(
-                `(?:^|[^а-яёa-z])${value}(?=$|[^а-яёa-z])`,
+                `(?:^|[^а-яёa-z0-9])${value}(?=$|[^а-яёa-z0-9])`,
                 "i"
             ).test(text);
         }) ?? null;
@@ -219,7 +243,7 @@ const ih: IPET = {
 
         return {
             type: this.getType(nomenclature),
-            standart: this.getStandart(nomenclature),
+            standard: this.getStandard(nomenclature),
             grams: this.getGrams(nomenclature),
             color: this.getColor(nomenclature),
             attachment: this.getAttachment(nomenclature),

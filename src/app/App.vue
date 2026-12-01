@@ -1,120 +1,92 @@
 <script setup lang="ts">
-import { api } from "@/api/api";
-import { ref, onMounted } from "vue"
-import type { IGoogleTableData } from "@/types/TableSheetData.types"
-import Interchangeable from "@/pages/Interchangeable/Interchangeable.vue";
-import { LocalStorage } from "@/utils/localStorage";
-import { NConfigProvider, NGlobalStyle, ruRU } from "naive-ui";
+import { provideAccess } from "@/composables/useAcces";
+import { computed } from "vue";
+import { RouterView } from "vue-router";
+
+import { useAppAuthorization } from "@/composables/useAppAuthorization";
+import { useAppReload } from "@/composables/useAppReload";
+
+import {
+    NConfigProvider,
+    NMessageProvider,
+    NNotificationProvider,
+    NGlobalStyle,
+    ruRU,
+} from "naive-ui";
+
 import { themeOverrides } from "@/theme/naiveTheme";
-import { 
-    getConfigConst, 
-    getConfigManagersBranchList, 
-    getConfigContragentsList, 
-} from "../helpers/configHandlers";
 
+const { authorizedDepartment } = useAppAuthorization();
 
-const ACTUAL_DATA = ref<IGoogleTableData | null>(null);
-const CONFIG_DATA = ref<IGoogleTableData | null>(null);
-const INTERCHANGEABLE_DATA = ref<IGoogleTableData | null>(null);
+provideAccess(
+    computed(() => authorizedDepartment.value ?? "procurement"),
+);
 
-const CONST_TITLES = ref<Record<string, string> | null>(null);
-const CONTRAGENTS = ref<Record<string, { branch: string, manager: string}> | null>(null);
-const MANAGERS_BRANCHES = ref<Record<string, string> | null>(null);
-
-onMounted(async () => {
-    const savedActualData = LocalStorage.get<IGoogleTableData>(
-        "actualData"
-    );
-    const savedConfigData = LocalStorage.get<IGoogleTableData>(
-        "configData"
-    );
-    const savedInterchangeableData = LocalStorage.get<IGoogleTableData>(
-        "interchangeableData"
-    );
-
-    // Если данные есть в localStorage — сразу используем их
-    if (savedActualData) ACTUAL_DATA.value = savedActualData;
-    if (savedConfigData) CONFIG_DATA.value = savedConfigData;
-    if (savedInterchangeableData) INTERCHANGEABLE_DATA.value = savedInterchangeableData;
-
-    // Формируем только те запросы, которых не хватает
-    const actualPromise = savedActualData
-        ? Promise.resolve(null)
-        : api.google.getSheetValuesById(358090170);
-
-    const configPromise = savedConfigData
-        ? Promise.resolve(null)
-        : api.google.getSheetValuesById(581263708);
-
-    const interchangeablePromise = savedInterchangeableData
-        ? Promise.resolve(null)
-        : api.google.getSheetValuesById(778545787);
-
-    // Отсутствующие данные загружаются параллельно
-    const [
-        actualData,
-        configData,
-        interchangeableData,
-    ] = await Promise.all([
-        actualPromise,
-        configPromise,
-        interchangeablePromise,
-    ]);
-
-    // Сохраняем то, что получили с сервера
-    if (actualData) {
-        ACTUAL_DATA.value = actualData;
-        LocalStorage.save("actualData", actualData);
-    }
-
-    if (configData) {
-        CONFIG_DATA.value = configData;
-        LocalStorage.save("configData", configData);
-    }
-
-    if (interchangeableData) {
-        INTERCHANGEABLE_DATA.value = interchangeableData;
-        LocalStorage.save(
-            "interchangeableData",
-            interchangeableData
-        );
-    }
-
-    // Формируем конфигурацию
-    if (CONFIG_DATA.value) {
-        CONST_TITLES.value = getConfigConst(
-            CONFIG_DATA.value
-        );
-
-        MANAGERS_BRANCHES.value =
-            getConfigManagersBranchList(
-                CONFIG_DATA.value
-            );
-
-        CONTRAGENTS.value =
-            getConfigContragentsList(
-                CONFIG_DATA.value
-            );
-    }
-});
-
+useAppReload();
 </script>
 
 <template>
-    <n-config-provider 
-        :theme-overrides="themeOverrides" 
+    <n-config-provider
+        :theme-overrides="themeOverrides"
         :locale="ruRU"
     >
-        <n-global-style />
-        <div>
-            <Interchangeable
-                v-if="ACTUAL_DATA && INTERCHANGEABLE_DATA"
-                :actual-data="ACTUAL_DATA" 
-                :interchangeable-data="INTERCHANGEABLE_DATA"
-                :const-titles="CONST_TITLES"
-                :contragents="CONTRAGENTS"
-                :managers-branches="MANAGERS_BRANCHES"
-            />
-        </div>
+        <n-notification-provider placement="bottom-right">
+            <n-message-provider
+                to="body"
+                :container-style="{ zIndex: 99999999 }"
+            >
+                <n-global-style />
+
+                <RouterView />
+            </n-message-provider>
+        </n-notification-provider>
     </n-config-provider>
 </template>
+<style lang="scss">
+* {
+    font-family: Inter,
+    "Segoe UI",
+    "Roboto",
+    Helvetica,
+    Arial,
+    sans-serif;
+}
+
+body {
+    font-variant-numeric: tabular-nums;
+    scrollbar-gutter: stable;
+}
+
+$minWidthTooltip: 500px;
+
+.n-tooltip {
+    max-width: min($minWidthTooltip, calc(100vw - 24px)) !important;
+    box-sizing: border-box;
+    font-size: 12px !important;
+    white-space: pre-line !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word;
+    line-height: 1.4;
+}
+
+.n-popconfirm .n-popconfirm__content {
+    font-size: 11px;
+}
+
+.n-popconfirm .n-popconfirm__action {
+    margin-top: 6px;
+    gap: 4px;
+}
+
+.n-popconfirm .n-button {
+    height: 22px;
+    min-height: 22px;
+    padding: 0 7px;
+    font-size: 12px;
+}
+
+::selection {
+    background-color: #254f8554;
+    color: white;
+}
+</style>
