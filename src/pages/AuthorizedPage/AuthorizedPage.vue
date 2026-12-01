@@ -19,6 +19,7 @@ import { useAppAuthorization } from "@/composables/useAppAuthorization";
 import { useSupabaseAuth } from "@/composables/useSupabaseAuth.ts";
 import AppErrorPanel from "@/components/common/AppErrorPanel.vue";
 import AppLoader from "@/components/common/AppLoader.vue";
+import ListChecksIcon from "@/components/icons/ListChecksIcon.vue";
 import AppSidebar, {
     type NavigationItem,
 } from "@/components/common/AppSidebar.vue";
@@ -33,6 +34,10 @@ import BoxLinkedIcon from "@/components/icons/BoxLinkedIcon.vue";
 import ClientListIcon from "@/components/icons/ClientListIcon.vue";
 
 import { isConfigInitialized } from "@/configs/CONFIG_CONST";
+
+const TestsPage = defineAsyncComponent({
+    loader: () => import("@/pages/TestsPage/TestsPage.vue"),
+});
 
 const router = useRouter();
 const { signOut } = useSupabaseAuth();
@@ -74,7 +79,6 @@ useTabsDrag(
 const sidebarExpanded = ref(false);
 const activeSidebarItem = ref("overview");
 
-
 const isAppDataReady = computed(() => {
     return !isLoading.value && isConfigInitialized;
 });
@@ -90,6 +94,7 @@ const showLoader = computed(() => {
         )
     );
 });
+
 const navigationItems: NavigationItem[] = [
     {
         label: "Взаимозаменяемое",
@@ -101,6 +106,11 @@ const navigationItems: NavigationItem[] = [
         key: "client-demands",
         icon: ClientListIcon,
     },
+    {
+        label: "Тестирование",
+        key: "tests",
+        icon: ListChecksIcon,
+    },
 ];
 
 function handleNavigation(key: string) {
@@ -110,6 +120,7 @@ function handleNavigation(key: string) {
 function handlePageReady() {
     isInitialPageReady.value = true;
 }
+
 function handleSettings() {
     // Заглушка настроек.
 }
@@ -161,8 +172,9 @@ onMounted(() => {
                     'app-content--visible': !showLoader,
                 }"
             >
+                <!-- Вкладки взаимозаменяемого -->
                 <div
-                    v-show="activeSidebarItem !== 'client-demands'"
+                    v-show="activeSidebarItem === 'overview'"
                     ref="tabsHeaderRef"
                     class="tabs-header"
                 >
@@ -203,6 +215,7 @@ onMounted(() => {
                     </NTabs>
                 </div>
 
+                <!-- Потребности клиентов -->
                 <div
                     v-show="activeSidebarItem === 'client-demands'"
                     class="client-demands-content"
@@ -212,8 +225,17 @@ onMounted(() => {
                     />
                 </div>
 
+                <!-- Тестирование -->
                 <div
-                    v-show="activeSidebarItem !== 'client-demands'"
+                    v-show="activeSidebarItem === 'tests'"
+                    class="tests-content"
+                >
+                    <TestsPage :actual-data="actualData" />
+                </div>
+
+                <!-- Взаимозаменяемое -->
+                <div
+                    v-show="activeSidebarItem === 'overview'"
                     class="tab-content"
                 >
                     <div
