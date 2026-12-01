@@ -20,7 +20,7 @@ import {
     toTimestamp,
 } from "@/utils/normalize";
 import { getHardnessColor, getProductColor } from "@/utils/colorHelpers";
-
+import QuestionMarkIcon from "@/components/icons/QuestionMarkIcon.vue";
 import HideEyeIcon from "@/components/icons/HideEyeIcon.vue";
 import CommentIcon from "@/components/icons/CommentIcon.vue";
 import ProductTestIndicator from "@/components/common/ProductTestIndicator.vue";
@@ -91,6 +91,11 @@ const INCLUDED_ADDITIONAL_FIELDS = [
     CONST_TITLES.NEXT_ACTION,
     CONST_TITLES.DATE_NEXT_ACTION,
     CONST_TITLES.ALL_CUSTOMERS_SHIPPED_ITEM_MANAGER,
+] as const;
+
+const INFO_TOOLTIP_FIELDS = [
+    CONST_TITLES.DEAL_PASSPORT_CREATED_DATE,
+    CONST_TITLES.QUANTITY_OF_BOX_AGREED,
 ] as const;
 
 export const useResultTableColumns = (
@@ -171,6 +176,66 @@ export const useResultTableColumns = (
                 key,
                 value: row[key],
             }));
+    
+    const createInfoTooltip = (row: DataObject) => {
+        const fields = INFO_TOOLTIP_FIELDS
+            .filter(key => {
+                const value = row[key];
+
+                return value !== null &&
+                    value !== undefined &&
+                    value !== "";
+            })
+            .map(key => ({
+                key,
+                value: row[key],
+            }));
+
+        return h(
+            NTooltip,
+            {
+                placement: "left",
+                trigger: "hover",
+                delay: 700,
+            },
+            {
+                trigger: () => h(
+                    "span",
+                    {
+                        class: "row-info-icon",
+                        onClick: (event: MouseEvent) => {
+                            event.stopPropagation();
+                        },
+                    },
+                    h(QuestionMarkIcon),
+                ),
+                default: () => h(
+                    "div",
+                    { class: "row-info-tooltip" },
+                    fields.length
+                        ? fields.map(({ key, value }) =>
+                            h(
+                                "div",
+                                { class: "row-info-tooltip__item" },
+                                [
+                                    h(
+                                        "span",
+                                        { class: "row-info-tooltip__label" },
+                                        `${key}: `,
+                                    ),
+                                    h(
+                                        "span",
+                                        { class: "row-info-tooltip__value" },
+                                        String(value),
+                                    ),
+                                ],
+                            ),
+                        )
+                        : "Дополнительная информация отсутствует",
+                ),
+            },
+        );
+    };
 
     const renderFilterTitle = (
         key: string,
@@ -381,16 +446,29 @@ export const useResultTableColumns = (
 
                     client
                         ? h(
-                            "span",
+                            NTooltip,
                             {
-                                class: "client-copyable-text",
-                                title: client,
-                                onClick: () => copy(
-                                    client,
-                                    "Клиент скопирован",
-                                ),
+                                placement: "top",
+                                trigger: "hover",
+                                delay: 800,
                             },
-                            cutOverflowedText(client, 30),
+                            {
+                                trigger: () => h(
+                                    "span",
+                                    {
+                                        class: "client-copyable-text",
+                                        onClick: () => copy(
+                                            client,
+                                            "Клиент скопирован",
+                                        ),
+                                    },
+                                    cutOverflowedText(client, 30),
+                                ),
+                                default: () => {
+                                    const client = row[CONST_TITLES.DELIVERED_TO_CUSTOMER];
+                                    return `Первоначально:  "${!client ? "-" : cutOverflowedText(client, 40)}"`
+                                }
+                            },
                         )
                         : h("span", "-"),
                 ]);
@@ -534,6 +612,13 @@ export const useResultTableColumns = (
                 (toTimestamp(rowB?.[CONST_TITLES.DATE_NEXT_ACTION]) ?? 0),
             render: row =>
                 row[CONST_TITLES.DATE_NEXT_ACTION] || "-",
+        },
+        {
+            title: "Инф.",
+            key: "row-info",
+            width: 20,
+            align: "center",
+            render: row => createInfoTooltip(row),
         },
         {
             type: "expand",
