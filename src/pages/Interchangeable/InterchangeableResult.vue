@@ -27,6 +27,10 @@ const props = defineProps<{
     searchedFields: SearchFormValue | null;
 }>();
 
+defineExpose({
+    clearFilters,
+});
+
 const tableData = computed(() => props.filteredActualResultObjs);
 
 const {
@@ -202,7 +206,7 @@ watch(visibleData, () => {
 });
 
 
-const clearFilters = () => {
+function clearFilters() {
     searchQuery.value = "";
     debouncedSearchQuery.value = "";
 

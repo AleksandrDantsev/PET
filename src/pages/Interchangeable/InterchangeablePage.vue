@@ -49,6 +49,8 @@ const actualDataObjs = computed(() => {
     return dataToObjects(props.actualData);
 });
 
+const interchangeableResultRef = ref<{clearFilters: () => void} | null>(null);
+
 const interchangeableDataObjs = computed(() => {
     if (!props.interchangeableData) {
         return [];
@@ -67,6 +69,7 @@ onMounted(async () => {
 });
 
 const search = (fields: SearchFormValue) => {
+    interchangeableResultRef.value?.clearFilters();
     isSearched.value = true;
 
     if (
@@ -236,6 +239,7 @@ const search = (fields: SearchFormValue) => {
                     Object.keys(filteredActualResultObjs).length ||
                         Object.keys(clientsDemand).length
                 "
+                ref="interchangeableResultRef"
                 :clients-demand="clientsDemand"
                 :filtered-actual-result-objs="filteredActualResultObjs"
                 :searched-fields="searchedFields"
