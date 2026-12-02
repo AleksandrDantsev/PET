@@ -1,3 +1,4 @@
+
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import {
@@ -29,6 +30,21 @@ type ActualData = {
 
 type ResultFilter = "all" | "suitable" | "unsuitable";
 
+type TestRecord = (typeof getAllTests extends never ? never : {
+    id: string;
+    testedAt: number;
+    comment: string;
+    isSuitable: boolean;
+    contragentKey: string;
+    nomenclatureKey: string;
+});
+
+type TestGroup = {
+    contragentKey: string;
+    nomenclatureKey: string;
+    tests: TestRecord[];
+};
+
 const props = defineProps<{
     actualData: ActualData;
 }>();
@@ -42,8 +58,6 @@ const {
     editTest,
     removeTest,
 } = useTableTests();
-
-// Состояния асинхронных операций
 
 const isAdding = ref(false);
 const isSavingEdit = ref(false);
@@ -95,7 +109,7 @@ const formRules: FormRules = {
     },
 };
 
-// Сортировка и фильтрация вариантов
+// Варианты клиентов и номенклатуры
 
 const sortOptions = (values: string[]) =>
     [...new Set(values)]
@@ -211,6 +225,25 @@ const resetForm = () => {
     formRef.value?.restoreValidation();
 };
 
+const resetFormAfterAdding = () => {
+    Object.assign(formValue, {
+        ...initialFormValue,
+        testedAt: Date.now(),
+    });
+
+    formRef.value?.restoreValidation();
+};
+
+const hasFormData = computed(() =>
+    Boolean(
+        formValue.contragent.trim() ||
+        formValue.nomenclature.trim() ||
+        formValue.comment.trim() ||
+        !formValue.isSuitable ||
+        formValue.testedAt === null
+    )
+);
+
 const addTest = async () => {
     if (isAdding.value) {
         return;
@@ -240,7 +273,6 @@ const addTest = async () => {
         message.success("Тестирование добавлено");
         resetFormAfterAdding();
     } catch (error) {
-        // Ошибки валидации уже отображаются возле полей.
         if (error instanceof Error && error.name !== "ValidationError") {
             console.error("Не удалось добавить тестирование:", error);
             message.error("Не удалось добавить тестирование");
@@ -250,26 +282,7 @@ const addTest = async () => {
     }
 };
 
-const resetFormAfterAdding = () => {
-    Object.assign(formValue, {
-        ...initialFormValue,
-        testedAt: Date.now(),
-    });
-
-    formRef.value?.restoreValidation();
-};
-
-
-const hasFormData = computed(() =>
-    Boolean(
-        formValue.contragent.trim() ||
-        formValue.nomenclature.trim() ||
-        formValue.comment.trim() ||
-        !formValue.isSuitable ||
-        formValue.testedAt === null
-    )
-);
-
+// Поиск, фильтрация и группировка истории
 
 const searchQuery = ref("");
 const resultFilter = ref<ResultFilter>("all");
@@ -293,6 +306,48 @@ const filteredTests = computed(() => {
     });
 });
 
+const groupedTests = computed<TestGroup[]>(() => {
+    const groups = new Map<string, TestGroup>();
+
+    for (const test of filteredTests.value) {
+        const key = JSON.stringify([
+            test.contragentKey,
+            test.nomenclatureKey,
+        ]);
+
+        const group = groups.get(key);
+
+        if (group) {
+            group.tests.push(test);
+            continue;
+        }
+
+        groups.set(key, {
+            contragentKey: test.contragentKey,
+            nomenclatureKey: test.nomenclatureKey,
+            tests: [test],
+        });
+    }
+
+    return [...groups.values()]
+        .map(group => ({
+            ...group,
+            tests: [...group.tests].sort(
+                (a, b) => a.testedAt - b.testedAt,
+            ),
+        }))
+        .sort((a, b) => {
+            const latestA = a.tests[a.tests.length - 1]?.testedAt ?? 0;
+            const latestB = b.tests[b.tests.length - 1]?.testedAt ?? 0;
+
+            return latestB - latestA;
+        });
+});
+
+const filteredTestCount = computed(() =>
+    filteredTests.value.length
+);
+
 // Редактирование теста
 
 const editingTestId = ref<string | null>(null);
@@ -310,7 +365,7 @@ const selectedEditSuitability = computed<string>({
     },
 });
 
-const startEditing = (test: (typeof getAllTests.value)[number]) => {
+const startEditing = (test: TestRecord) => {
     if (isSavingEdit.value || deletingTestId.value) {
         return;
     }
@@ -400,9 +455,7 @@ onMounted(() => {
         <header class="page-header">
             <div class="page-heading">
                 <h1>Тесты</h1>
-                <p>
-                    История результатов тестирования
-                </p>
+                <p>История результатов тестирования</p>
             </div>
 
             <div class="page-total">
@@ -433,10 +486,7 @@ onMounted(() => {
                     label-placement="top"
                     class="tests-form"
                 >
-                    <NFormItem
-                        label="Клиент"
-                        path="contragent"
-                    >
+                    <NFormItem label="Клиент" path="contragent">
                         <NAutoComplete
                             v-model:value="formValue.contragent"
                             :options="contragentOptions"
@@ -447,10 +497,7 @@ onMounted(() => {
                         />
                     </NFormItem>
 
-                    <NFormItem
-                        label="Номенклатура"
-                        path="nomenclature"
-                    >
+                    <NFormItem label="Номенклатура" path="nomenclature">
                         <NAutoComplete
                             v-model:value="formValue.nomenclature"
                             :options="nomenclatureOptions"
@@ -462,10 +509,7 @@ onMounted(() => {
                     </NFormItem>
 
                     <div class="form-row">
-                        <NFormItem
-                            label="Дата проверки"
-                            path="testedAt"
-                        >
+                        <NFormItem label="Дата проверки" path="testedAt">
                             <NDatePicker
                                 v-model:value="formValue.testedAt"
                                 type="date"
@@ -474,10 +518,7 @@ onMounted(() => {
                             />
                         </NFormItem>
 
-                        <NFormItem
-                            label="Результат"
-                            path="isSuitable"
-                        >
+                        <NFormItem label="Результат" path="isSuitable">
                             <NSelect
                                 v-model:value="selectedSuitability"
                                 :options="suitabilityOptions"
@@ -527,9 +568,7 @@ onMounted(() => {
 
                     <div>
                         <h2>История тестирования</h2>
-                        <p>
-                            Сохранённые результаты тестирования
-                        </p>
+                        <p>Сохранённые результаты тестирования</p>
                     </div>
                 </div>
 
@@ -551,7 +590,7 @@ onMounted(() => {
                             @click="resultFilter = 'all'"
                         >
                             Все
-                            <span>{{ getAllTests.length }}</span>
+                            <span class="quantity-test">{{ getAllTests.length }}</span>
                         </button>
 
                         <button
@@ -579,161 +618,189 @@ onMounted(() => {
                         </span>
 
                         <span>
-                            {{ filteredTests.length }} найдено
+                            {{ groupedTests.length }} карточек ·
+                            {{ filteredTestCount }} проверок
                         </span>
                     </div>
                 </div>
 
                 <NEmpty
-                    v-if="!filteredTests.length"
+                    v-if="!groupedTests.length"
                     description="По вашему запросу ничего не найдено"
                     class="empty-state"
                 />
 
-                <div
-                    v-else
-                    class="tests-list"
-                >
+                <div v-else class="tests-list">
                     <article
-                        v-for="test in filteredTests"
-                        :key="test.id"
-                        class="test-record"
+                        v-for="group in groupedTests"
+                        :key="JSON.stringify([
+                            group.contragentKey,
+                            group.nomenclatureKey,
+                        ])"
+                        class="test-group"
                     >
-                        <template v-if="editingTestId === test.id">
-                            <div class="edit-record">
-                                <div class="edit-heading">
-                                    <strong>Редактирование тестирования</strong>
-                                    <span>Изменение результата проверки</span>
-                                </div>
+                        <!-- Заголовок карточки -->
 
-                                <div class="edit-fields">
-                                    <NFormItem label="Дата тестирования">
-                                        <NDatePicker
-                                            v-model:value="editForm.testedAt"
-                                            type="date"
-                                            clearable
-                                            :disabled="isSavingEdit"
-                                        />
-                                    </NFormItem>
+                        <div class="group-header">
+                            <div class="record-info">
+                                <h3>
+                                    {{ getNomenclatureLabel(group.nomenclatureKey) }}
+                                </h3>
 
-                                    <NFormItem label="Результат">
-                                        <NSelect
-                                            v-model:value="selectedEditSuitability"
-                                            :options="suitabilityOptions"
-                                            :disabled="isSavingEdit"
-                                        />
-                                    </NFormItem>
-                                </div>
-
-                                <NFormItem
-                                    label="Комментарий"
-                                    class="edit-comment"
-                                >
-                                    <NInput
-                                        v-model:value="editForm.comment"
-                                        type="textarea"
-                                        placeholder="Укажите комментарий к тестированию..."
-                                        :autosize="{ minRows: 2, maxRows: 4 }"
-                                        :disabled="isSavingEdit"
-                                    />
-                                </NFormItem>
-
-                                <div class="record-actions edit-actions">
-                                    <NButton
-                                        type="primary"
-                                        size="small"
-                                        :loading="isSavingEdit"
-                                        :disabled="isSavingEdit"
-                                        @click="saveEditing(test.id)"
-                                    >
-                                        Сохранить
-                                    </NButton>
-
-                                    <NButton
-                                        secondary
-                                        size="small"
-                                        :disabled="isSavingEdit"
-                                        @click="cancelEditing"
-                                    >
-                                        Отмена
-                                    </NButton>
-                                </div>
-                            </div>
-                        </template>
-
-                        <template v-else>
-                            <div class="record-top">
-                                <div class="record-info">
-                                    <h3>
-                                        {{ getNomenclatureLabel(test.nomenclatureKey) }}
-                                    </h3>
-
-                                    <span class="record-client">
-                                        {{ getContragentLabel(test.contragentKey) }}
-                                    </span>
-                                </div>
-
-                                <span
-                                    class="result-label"
-                                    :class="test.isSuitable
-                                        ? 'result-success'
-                                        : 'result-failure'"
-                                >
-                                    {{
-                                        test.isSuitable
-                                            ? "Подходит"
-                                            : "Не подходит"
-                                    }}
+                                <span class="record-client">
+                                    {{ getContragentLabel(group.contragentKey) }}
                                 </span>
                             </div>
 
-                            <p
-                                v-if="test.comment"
-                                class="record-comment"
+                            <span class="group-count">
+                                {{ group.tests.length }}
+                                {{
+                                    group.tests.length === 1
+                                        ? "тест"
+                                        : group.tests.length < 5
+                                            ? "теста"
+                                            : "тестов"
+                                }}
+                            </span>
+                        </div>
+
+                        <!-- История карточки -->
+
+                        <div class="group-history">
+                            <div
+                                v-for="test in group.tests"
+                                :key="test.id"
+                                class="test-record"
                             >
-                                {{ test.comment }}
-                            </p>
+                                <template v-if="editingTestId === test.id">
+                                    <div class="edit-record">
+                                        <div class="edit-heading">
+                                            <strong>Редактирование тестирования</strong>
+                                            <span>Изменение результата проверки</span>
+                                        </div>
 
-                            <div class="record-bottom">
-                                <span class="record-date">
-                                    {{ formatTestDate(test.testedAt) }}
-                                </span>
+                                        <div class="edit-fields">
+                                            <NFormItem label="Дата тестирования">
+                                                <NDatePicker
+                                                    v-model:value="editForm.testedAt"
+                                                    type="date"
+                                                    clearable
+                                                    :disabled="isSavingEdit"
+                                                />
+                                            </NFormItem>
 
-                                <div class="record-actions">
-                                    <NButton
-                                        quaternary
-                                        class="icon-action"
-                                        aria-label="Редактировать тест"
-                                        :disabled="!!deletingTestId || isSavingEdit"
-                                        @click="startEditing(test)"
-                                    >
-                                        <PenIcon />
-                                    </NButton>
+                                            <NFormItem label="Результат">
+                                                <NSelect
+                                                    v-model:value="selectedEditSuitability"
+                                                    :options="suitabilityOptions"
+                                                    :disabled="isSavingEdit"
+                                                />
+                                            </NFormItem>
+                                        </div>
 
-                                    <NPopconfirm
-                                        positive-text="Удалить"
-                                        negative-text="Отмена"
-                                        :disabled="!!deletingTestId || isSavingEdit"
-                                        @positive-click="deleteTest(test.id)"
-                                    >
-                                        <template #trigger>
+                                        <NFormItem
+                                            label="Комментарий"
+                                            class="edit-comment"
+                                        >
+                                            <NInput
+                                                v-model:value="editForm.comment"
+                                                type="textarea"
+                                                placeholder="Укажите комментарий к тестированию..."
+                                                :autosize="{ minRows: 2, maxRows: 4 }"
+                                                :disabled="isSavingEdit"
+                                            />
+                                        </NFormItem>
+
+                                        <div class="record-actions edit-actions">
                                             <NButton
-                                                quaternary
-                                                type="error"
-                                                class="icon-action"
-                                                aria-label="Удалить тест"
-                                                :loading="deletingTestId === test.id"
-                                                :disabled="!!deletingTestId || isSavingEdit"
+                                                type="primary"
+                                                size="small"
+                                                :loading="isSavingEdit"
+                                                :disabled="isSavingEdit"
+                                                @click="saveEditing(test.id)"
                                             >
-                                                <TrashBinIcon />
+                                                Сохранить
                                             </NButton>
-                                        </template>
 
-                                        Удалить это тестирование?
-                                    </NPopconfirm>
-                                </div>
+                                            <NButton
+                                                secondary
+                                                size="small"
+                                                :disabled="isSavingEdit"
+                                                @click="cancelEditing"
+                                            >
+                                                Отмена
+                                            </NButton>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <template v-else>
+                                    <div class="test-record-content">
+                                        <div class="test-record-info">
+                                            <span
+                                                class="result-label"
+                                                :class="test.isSuitable
+                                                    ? 'result-success'
+                                                    : 'result-failure'"
+                                            >
+                                                {{
+                                                    test.isSuitable
+                                                        ? "Подходит"
+                                                        : "Не подходит"
+                                                }}
+                                            </span>
+
+                                            <p
+                                                v-if="test.comment"
+                                                class="record-comment"
+                                            >
+                                                {{ test.comment }}
+                                            </p>
+                                        </div>
+
+                                        <div class="test-record-footer">
+                                            <span class="record-date">
+                                                {{ formatTestDate(test.testedAt) }}
+                                            </span>
+
+                                            <div class="record-actions">
+                                                <NButton
+                                                    quaternary
+                                                    class="icon-action"
+                                                    aria-label="Редактировать тест"
+                                                    :disabled="!!deletingTestId || isSavingEdit"
+                                                    @click="startEditing(test)"
+                                                >
+                                                    <PenIcon />
+                                                </NButton>
+
+                                                <NPopconfirm
+                                                    positive-text="Удалить"
+                                                    negative-text="Отмена"
+                                                    :disabled="!!deletingTestId || isSavingEdit"
+                                                    @positive-click="deleteTest(test.id)"
+                                                >
+                                                    <template #trigger>
+                                                        <NButton
+                                                            quaternary
+                                                            type="error"
+                                                            class="icon-action"
+                                                            aria-label="Удалить тест"
+                                                            :loading="deletingTestId === test.id"
+                                                            :disabled="!!deletingTestId || isSavingEdit"
+                                                        >
+                                                            <TrashBinIcon />
+                                                        </NButton>
+                                                    </template>
+
+                                                    Удалить это тестирование?
+                                                </NPopconfirm>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
                             </div>
-                        </template>
+                        </div>
                     </article>
                 </div>
             </section>
@@ -766,13 +833,6 @@ onMounted(() => {
     border-radius: 10px;
     background: #252b32;
     color: #fff;
-
-    .eyebrow {
-        color: #9eafc0;
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 1.4px;
-    }
 
     h1 {
         margin: 9px 0 5px;
@@ -938,6 +998,7 @@ onMounted(() => {
     color: #85827b;
     font-size: 23px;
     line-height: 1;
+    transform: translate(-1px, -2.5px);
 }
 
 .history-filters {
@@ -1004,6 +1065,10 @@ onMounted(() => {
     }
 }
 
+.quantity-test {
+    transform: translate(-1px, 1px);
+}
+
 .search-summary {
     display: flex;
     justify-content: space-between;
@@ -1017,39 +1082,39 @@ onMounted(() => {
 
 .tests-list {
     margin-top: 15px;
-    border-top: 1px solid var(--border);
 }
 
-.test-record {
-    padding: 17px 10px;
-    border-bottom: 1px solid var(--border);
-    transition: background 0.15s ease;
+.test-group {
+    margin-bottom: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    transition: border-color 0.15s ease;
 
     &:hover {
-        background: #fafaf8;
-    }
-
-    &:has(.edit-record) {
-        padding: 17px 0;
+        border-color: #d5d9de;
     }
 }
 
-.record-top {
+.group-header {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: flex-start;
     gap: 15px;
-}
+    padding: 17px;
+    background: #fafaf8;
 
-.record-info {
-    min-width: 0;
+    .record-info {
+        min-width: 0;
 
-    h3 {
-        margin: 0;
-        font-size: 14px;
-        font-weight: 600;
-        line-height: 1.45;
-        overflow-wrap: anywhere;
+        h3 {
+            margin: 0;
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+        }
     }
 }
 
@@ -1060,14 +1125,61 @@ onMounted(() => {
     font-size: 12px;
 }
 
-.result-label {
+.group-count {
     flex-shrink: 0;
+    padding: 5px 9px;
+    border-radius: 5px;
+    background: #edf2f8;
+    color: var(--accent);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.group-history {
+    padding: 0 17px;
+}
+
+.test-record {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+
+    &:last-child {
+        border-bottom: none;
+    }
+
+    &:has(.edit-record) {
+        padding: 17px 0;
+    }
+}
+
+.test-record-content {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+}
+
+.test-record-info {
+    min-width: 0;
+}
+
+.test-record-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.result-label {
+    display: inline-block;
+    width: 86px;
     padding: 5px 9px;
     border-radius: 5px;
     font-size: 11px;
     text-align: center;
-    width: 68px;
-    text-wrap: nowrap;
+    white-space: nowrap;
     user-select: none;
     font-weight: 500;
 }
@@ -1083,24 +1195,17 @@ onMounted(() => {
 }
 
 .record-comment {
-    margin: 12px 0 0;
+    margin: 9px 0 0;
     color: #64676a;
     font-size: 12px;
     line-height: 1.55;
     overflow-wrap: anywhere;
 }
 
-.record-bottom {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 12px;
-}
-
 .record-date {
     color: var(--muted);
     font-size: 11px;
+    white-space: nowrap;
 }
 
 .record-actions {
@@ -1109,7 +1214,7 @@ onMounted(() => {
     justify-content: flex-end;
     gap: 7px;
     flex-shrink: 0;
-    min-width: 150px;
+    min-width: 0;
 }
 
 .icon-action {
@@ -1124,7 +1229,7 @@ onMounted(() => {
     }
 }
 
-/* Редактирование теста */
+/* Редактирование */
 
 .edit-record {
     display: flex;
@@ -1248,18 +1353,23 @@ onMounted(() => {
         gap: 0;
     }
 
-    .record-top {
-        flex-direction: column;
-        gap: 9px;
+    .group-header {
+        padding: 14px;
     }
 
-    .record-bottom {
-        align-items: flex-start;
-        flex-direction: column;
+    .group-history {
+        padding: 0 14px;
     }
 
-    .record-actions {
-        align-self: flex-end;
+    .test-record-content {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .test-record-footer {
+        flex-direction: row;
+        align-items: center;
+        width: 100%;
     }
 
     .edit-record {
