@@ -103,7 +103,7 @@ export async function appendToGoogleSheet(sheetId, data, requiredColumn, spreads
     await sheets.spreadsheets.values.update({
         spreadsheetId,
         range: `${escapedSheetName}!A${targetRow}:${getColumnLetter(headers.length)}${targetRow}`,
-        valueInputOption: "RAW",
+        valueInputOption: "USER_ENTERED",
         requestBody: {
             values: [row],
         },
