@@ -25,9 +25,11 @@ declare global {
                 spreadsheetId?: string
             ): Promise<IGoogleTableData>;
 
-            saveBackup(content: string): Promise<{
-                success: boolean;
-                filePath?: string;
+            hasDailyBackup(): Promise<boolean>;
+
+            saveDailyBackup(content: string): Promise<{
+                created: boolean;
+                filePath: string;
             }>;
         };
     }
