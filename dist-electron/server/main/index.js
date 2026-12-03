@@ -1,10 +1,91 @@
-import { app, BrowserWindow, dialog, Menu } from "electron";
+import { app, BrowserWindow, dialog, Menu, ipcMain, } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import "./ipc/google.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const BACKUP_FOLDER = "backups";
+// -----------------------------------------------------------------------------
+// Backup
+// -----------------------------------------------------------------------------
+function getLocalDateString() {
+    const date = new Date();
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+function getDailyBackupPath() {
+    return path.join(app.getPath("userData"), BACKUP_FOLDER, `rp-equiv-backup-${getLocalDateString()}.json`);
+}
+function isFileAlreadyExists(error) {
+    return (typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "EEXIST");
+}
+ipcMain.handle("backup:has-daily", async () => {
+    const filePath = getDailyBackupPath();
+    try {
+        await fs.access(filePath);
+        return true;
+    }
+    catch (error) {
+        if (typeof error === "object" &&
+            error !== null &&
+            "code" in error &&
+            error.code === "ENOENT") {
+            return false;
+        }
+        throw error;
+    }
+});
+ipcMain.handle("backup:save-daily", async (_event, content) => {
+    if (typeof content !== "string") {
+        throw new Error("Некорректные данные резервной копии.");
+    }
+    const backup = JSON.parse(content);
+    const requiredTables = [
+        "general_comments",
+        "client_comments",
+        "hidden_rows",
+        "row_tests",
+    ];
+    if (typeof backup !== "object" ||
+        backup === null ||
+        !requiredTables.every(table => table in backup &&
+            Array.isArray(backup[table]))) {
+        throw new Error("Неверная структура резервной копии.");
+    }
+    const filePath = getDailyBackupPath();
+    const directory = path.dirname(filePath);
+    await fs.mkdir(directory, {
+        recursive: true,
+    });
+    try {
+        await fs.writeFile(filePath, content, {
+            encoding: "utf8",
+            flag: "wx",
+        });
+        return {
+            created: true,
+            filePath,
+        };
+    }
+    catch (error) {
+        if (isFileAlreadyExists(error)) {
+            return {
+                created: false,
+                filePath,
+            };
+        }
+        throw error;
+    }
+});
+// -----------------------------------------------------------------------------
+// Google Credentials
+// -----------------------------------------------------------------------------
 function getCredentialsPath() {
     return path.join(app.getPath("userData"), "credentials", "service-account.json");
 }
@@ -87,6 +168,9 @@ async function ensureGoogleCredentials() {
         }
     }
 }
+// -----------------------------------------------------------------------------
+// Window
+// -----------------------------------------------------------------------------
 function createWindow() {
     const win = new BrowserWindow({
         title: "RP Equiv",
@@ -138,9 +222,7 @@ function createWindow() {
     win.webContents.on("context-menu", (_event, params) => {
         contextMenu.popup({
             window: win,
-            ...(params.isEditable
-                ? {}
-                : {}),
+            ...(params.isEditable ? {} : {}),
         });
     });
     if (app.isPackaged) {
@@ -150,6 +232,9 @@ function createWindow() {
         win.loadURL("http://localhost:5173");
     }
 }
+// -----------------------------------------------------------------------------
+// Application lifecycle
+// -----------------------------------------------------------------------------
 app.whenReady().then(async () => {
     try {
         const credentialsReady = await ensureGoogleCredentials();
@@ -165,7 +250,9 @@ app.whenReady().then(async () => {
         });
     }
     catch (error) {
-        dialog.showErrorBox("Ошибка запуска приложения", error instanceof Error ? error.message : String(error));
+        dialog.showErrorBox("Ошибка запуска приложения", error instanceof Error
+            ? error.message
+            : String(error));
         app.quit();
     }
 });

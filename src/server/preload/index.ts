@@ -1,16 +1,22 @@
-// preload
+
 import { contextBridge, ipcRenderer } from "electron";
+
 interface IGoogleTableData {
-    range?: string | null,
-    majorDimension?: string | null | undefined,
-    values?: (string | number)[][] | null,
-  }
+    range?: string | null;
+    majorDimension?: string | null;
+    values?: (string | number)[][] | null;
+}
 
 contextBridge.exposeInMainWorld("electronAPI", {
-    getSheet: (range: string): Promise<IGoogleTableData> =>
+    // Google Sheets
+    getSheet: (
+        range: string,
+    ): Promise<IGoogleTableData> =>
         ipcRenderer.invoke("google:getSheet", range),
 
-    getSheetValuesById: (id: string | number): Promise<IGoogleTableData> =>
+    getSheetValuesById: (
+        id: string | number,
+    ): Promise<IGoogleTableData> =>
         ipcRenderer.invoke("google:getSheetValuesById", id),
 
     getSheetsGID: (): Promise<IGoogleTableData> =>
@@ -20,8 +26,25 @@ contextBridge.exposeInMainWorld("electronAPI", {
         sheetId: number | string,
         data: Record<string, string | number>,
         requiredColumn: string,
-        spreadsheetId?: string
+        spreadsheetId?: string,
     ): Promise<IGoogleTableData> =>
-        ipcRenderer.invoke("google:appendToGoogleSheet", sheetId, data, requiredColumn, spreadsheetId),
+        ipcRenderer.invoke(
+            "google:appendToGoogleSheet",
+            sheetId,
+            data,
+            requiredColumn,
+            spreadsheetId,
+        ),
 
+    // Backup
+    hasDailyBackup: (): Promise<boolean> =>
+        ipcRenderer.invoke("backup:has-daily"),
+
+    saveDailyBackup: (
+        content: string,
+    ): Promise<{
+        created: boolean;
+        filePath: string;
+    }> =>
+        ipcRenderer.invoke("backup:save-daily", content),
 });

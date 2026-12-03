@@ -1,3 +1,4 @@
+
 /// <reference types="vite/client" />
 
 import type { IGoogleTableData } from "./types/TableSheetData";
@@ -23,6 +24,11 @@ declare global {
                 requiredColumn: string,
                 spreadsheetId?: string
             ): Promise<IGoogleTableData>;
+
+            saveBackup(content: string): Promise<{
+                success: boolean;
+                filePath?: string;
+            }>;
         };
     }
 }
