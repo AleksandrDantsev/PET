@@ -40,9 +40,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     hasDailyBackup: (): Promise<boolean> =>
         ipcRenderer.invoke("backup:has-daily"),
 
-    saveDailyBackup: (
-        content: string,
-    ): Promise<{
+    saveDailyBackup: (content: string): Promise<{
         created: boolean;
         filePath: string;
     }> =>
