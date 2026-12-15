@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { NAutoComplete, NEmpty } from "naive-ui";
-
+import { exportSearchResults as exportToExcel } from "@/utils/exportSearchResults";
 import type {
     DataObject,
     IGoogleTableData,
@@ -111,6 +111,13 @@ function getClientNomenclaturesForDemand(
 ): string[] {
     return getClientNomenclatures(
         demand[CLIENT_NOMENCLATURES_TITLE],
+    );
+}
+
+function handleExport(): void {
+    exportToExcel(
+        searchResults.value,
+        searchQueryTrimmed.value,
     );
 }
 
@@ -753,22 +760,37 @@ watch(selectedContragent, resetFilters);
                         </p>
                     </div>
 
-                    <div
-                        v-if="searchResults.length"
-                        class="result-stats"
-                    >
-                        <span class="result-stats__exact">
-                            <i />
-                            Точных: {{ exactMatchesCount }}
-                        </span>
+                    <div v-if="searchResults.length" class="search-results__actions">
+                        <div class="result-stats">
+                            <span class="result-stats__exact">
+                                <i />
+                                Точных: {{ exactMatchesCount }}
+                            </span>
 
-                        <span class="result-stats__similar">
-                            <i />
-                            Взаимозаменяемых: {{ interchangeableMatchesCount }}
-                        </span>
+                            <span class="result-stats__similar">
+                                <i />
+                                Взаимозаменяемых: {{ interchangeableMatchesCount }}
+                            </span>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="export-button"
+                            @click="handleExport"
+                        >
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path
+                                    d="M12 3V15M7 10L12 15L17 10M5 19H19"
+                                    stroke="currentColor"
+                                    stroke-width="1.7"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                            </svg>
+                            Выгрузить в Excel
+                        </button>
                     </div>
                 </div>
-
                 <!-- Совпадения по клиентам -->
                 <div
                     v-if="clientMatches.length"
@@ -1700,6 +1722,41 @@ watch(selectedContragent, resetFilters);
         &--orange {
             background: #c59b67;
         }
+    }
+}
+
+.search-results__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 14px;
+}
+
+.export-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 7px 12px;
+    border: 1px solid #dce8df;
+    border-radius: 7px;
+    background: #fff;
+    color: #527d68;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+
+    &:hover {
+        background: #edf4ef;
+        border-color: #b9d0bf;
+    }
+
+    svg {
+        width: 16px;
+        height: 16px;
     }
 }
 

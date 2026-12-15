@@ -2,7 +2,7 @@
 import { computed } from "vue";
 
 import type { DataObject } from "@/types/TableSheetData";
-
+import { useCopyToClipboard } from "@/composables/useCopyToClipboard";
 import { setColorText } from "@/utils/colorHelpers";
 import { CONST_TITLES } from "@/configs/CONFIG_CONST";
 import { normalizeForSorting } from "@/utils/normalize";
@@ -23,7 +23,14 @@ const {
     WEIGHT_TO,
     PRIMARY_COLOR,
     TYPE_OF_PRODUCT,
+    BRANCH_DELIVERY,
 } = CONST_TITLES;
+
+const { copy } = useCopyToClipboard();
+
+const copyClientName = () => {
+    copy(props.demand[CONTRAGENT], "Контрагент скопирован");
+};
 
 const CLIENT_NOMENCLATURES_TITLE =
     "Номенклатуры которые берет клиент (разделитель ; )";
@@ -77,14 +84,19 @@ const fields = computed(() => {
             value: formatLitrazh(litrazh),
         },
         {
+            key: "grams",
+            label: "Граммаж",
+            value: formatRange(weightFrom, weightTo),
+        },
+        {
             key: "manager",
             label: "Менеджер",
             value: formatValue(props.demand[MANAGER]),
         },
         {
-            key: "grams",
-            label: "Граммаж",
-            value: formatRange(weightFrom, weightTo),
+            key: "branch",
+            label: "Филиал",
+            value: formatValue(props.demand[BRANCH_DELIVERY]),
         },
     ];
 });
@@ -144,7 +156,12 @@ const matchLabel = computed(() => {
 
         <div v-if="showClient" class="demand-card__client">
             <span class="demand-card__eyebrow">КЛИЕНТ</span>
-            <strong>{{ clientName }}</strong>
+            <strong
+                class="demand-card__client-name"
+                @click="copyClientName"
+            >
+                {{ clientName }}
+            </strong>
         </div>
 
         <div class="demand-card__body">
@@ -380,6 +397,19 @@ const matchLabel = computed(() => {
         flex-wrap: wrap;
         gap: 10px 28px;
     }
+
+    &__client-name {
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+    user-select: none;
+    &:hover {
+        opacity: 0.7;
+    }
+
+    &:active {
+        opacity: 0.5;
+    }
+}
 
     &__field {
         display: flex;
