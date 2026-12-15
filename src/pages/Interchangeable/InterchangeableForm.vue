@@ -342,11 +342,10 @@ const isSearched = ref(false);
 const save = async () => {
     if (isSavingMessage.value) return;
 
-    if (!formRef.value || !passportFormRef.value) {
-        return;
-    }
+    if (!formRef.value || !passportFormRef.value) return;
 
     isSavingMessage.value = true;
+    isSavedMessage.value = false;
 
     try {
         await Promise.all([
@@ -354,35 +353,47 @@ const save = async () => {
             passportFormRef.value.validate(),
         ]);
 
+        const data = {
+            [CONST_TITLES.NOMENCLATURE]: formValue.nomenclature,
+            [CONST_TITLES.CLIENT]: formValue.contragent,
+            [CONST_TITLES.MANAGER]: formValue.manager ?? "",
+            [CONST_TITLES.BRANCH]: formValue.branch ?? "",
+            [CONST_TITLES.APPROVAL_DATE]: formatDate(formValue.date),
+            [CONST_TITLES.TYPE_OF_ZNUR]: formValue.znurType ?? "",
+            [CONST_TITLES.CONTRACT]: formValue.contract,
+            [CONST_TITLES.QUANTITY]: formValue.quantity ?? "",
+            [CONST_TITLES.PLANNED_SHIPMENT_DATE]:
+                formatDate(formValue.dateOfDelivery),
+        };
+
+        console.log("[PASSPORT SAVE] Начало сохранения", data);
+
         await api.google.appendToGoogleSheet(
             ID_LIST.passport,
-            {
-                [CONST_TITLES.NOMENCLATURE]: formValue.nomenclature,
-                [CONST_TITLES.CLIENT]: formValue.contragent,
-                [CONST_TITLES.MANAGER]: formValue.manager ?? "",
-                [CONST_TITLES.BRANCH]: formValue.branch ?? "",
-                [CONST_TITLES.APPROVAL_DATE]: formatDate(formValue.date),
-                [CONST_TITLES.TYPE_OF_ZNUR]: formValue.znurType ?? "",
-                [CONST_TITLES.CONTRACT]: formValue.contract,
-                [CONST_TITLES.QUANTITY]: formValue.quantity ?? "",
-                [CONST_TITLES.PLANNED_SHIPMENT_DATE]:
-                    formatDate(formValue.dateOfDelivery),
-            },
+            data,
             CONST_TITLES.NOMENCLATURE,
         );
+
+        console.log("[PASSPORT SAVE] Сохранение завершено");
+
+        isSavedMessage.value = true;
 
         message.success("Паспорт сделки сохранён", {
             closable: true,
             duration: 45000,
         });
-        isSavedMessage.value = true;
-
     } catch (error) {
-        console.error(error);
-        if (Object.values(formValue).some(el => !el)) {
-            message.warning("Заполните обязательные поля");
-            return;
-        }
+        console.error("[PASSPORT SAVE] Ошибка:", error);
+
+        message.error(
+            error instanceof Error
+                ? error.message
+                : "Не удалось сохранить паспорт сделки",
+            {
+                closable: true,
+                duration: 6000,
+            },
+        );
     } finally {
         isSavingMessage.value = false;
     }
