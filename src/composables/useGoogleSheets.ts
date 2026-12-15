@@ -1,5 +1,6 @@
 
 import { ref, onUnmounted } from "vue";
+import { useNotification } from "naive-ui";
 
 import { api } from "@/api/api";
 import type { IGoogleTableData } from "@/types/TableSheetData";
@@ -17,12 +18,15 @@ import {
 const CHECK_INTERVAL = 120_000;
 
 export const useGoogleSheets = () => {
+    const notification = useNotification();
+
     const actualData = ref<IGoogleTableData | null>(null);
     const interchangeableData = ref<IGoogleTableData | null>(null);
 
     let intervalId: ReturnType<typeof setInterval> | null = null;
     let isChecking = false;
     let isStarted = false;
+    let hasActiveSyncError = false;
 
     const isLoading = ref(false);
 
@@ -38,41 +42,34 @@ export const useGoogleSheets = () => {
 
         isChecking = true;
 
+        let hasUpdates = false;
+
+        const failedSheets: string[] = [];
+        const errors: unknown[] = [];
+
         try {
             const [
                 actualDataFromApi,
                 configDataFromApi,
                 interchangeableDataFromApi,
             ] = await Promise.all([
-                api.google
-                    .getSheetValuesById(ID_LIST.actual)
-                    .catch(error => {
-                        reportAppError(
-                            "Ошибка загрузки листа недопроданного",
-                            error,
-                        );
-                        return null;
-                    }),
+                api.google.getSheetValuesById(ID_LIST.actual).catch(error => {
+                    failedSheets.push("недопроданного");
+                    errors.push(error);
+                    return null;
+                }),
 
-                api.google
-                    .getSheetValuesById(ID_LIST.config)
-                    .catch(error => {
-                        reportAppError(
-                            "Ошибка загрузки листа конфигурации",
-                            error,
-                        );
-                        return null;
-                    }),
+                api.google.getSheetValuesById(ID_LIST.config).catch(error => {
+                    failedSheets.push("конфигурации");
+                    errors.push(error);
+                    return null;
+                }),
 
-                api.google
-                    .getSheetValuesById(ID_LIST.interchangeable)
-                    .catch(error => {
-                        reportAppError(
-                            "Ошибка загрузки листа базы данных с потребностью клиента",
-                            error,
-                        );
-                        return null;
-                    }),
+                api.google.getSheetValuesById(ID_LIST.interchangeable).catch(error => {
+                    failedSheets.push("потребностей клиентов");
+                    errors.push(error);
+                    return null;
+                }),
             ]);
 
             if (actualDataFromApi) {
@@ -81,13 +78,19 @@ export const useGoogleSheets = () => {
                         ACTUAL_DATA_STORAGE_KEY,
                     );
 
-                if (savedActualData == null || hasDataChanged(savedActualData, actualDataFromApi)) {
+                const changed =
+                    savedActualData != null &&
+                    hasDataChanged(savedActualData, actualDataFromApi);
+
+                if (savedActualData == null || changed) {
                     actualData.value = actualDataFromApi;
 
                     LocalStorage.save(
                         ACTUAL_DATA_STORAGE_KEY,
                         actualDataFromApi,
                     );
+
+                    if (changed) hasUpdates = true;
                 } else {
                     actualData.value = savedActualData;
                 }
@@ -105,20 +108,22 @@ export const useGoogleSheets = () => {
                 try {
                     initializeConfig(configForApp);
 
-                    if (
-                        configDataFromApi &&
-                        (
-                            savedConfigData == null ||
+                    if (configDataFromApi) {
+                        const changed =
+                            savedConfigData != null &&
                             hasDataChanged(
                                 savedConfigData,
                                 configDataFromApi,
-                            )
-                        )
-                    ) {
-                        LocalStorage.save(
-                            CONFIG_DATA_STORAGE_KEY,
-                            configDataFromApi,
-                        );
+                            );
+
+                        if (savedConfigData == null || changed) {
+                            LocalStorage.save(
+                                CONFIG_DATA_STORAGE_KEY,
+                                configDataFromApi,
+                            );
+
+                            if (changed) hasUpdates = true;
+                        }
                     }
                 } catch (error) {
                     reportAppError(
@@ -127,20 +132,21 @@ export const useGoogleSheets = () => {
                     );
                 }
             }
-            
+
             if (interchangeableDataFromApi) {
                 const savedInterchangeableData =
                     LocalStorage.get<IGoogleTableData>(
                         INTERCHANGEABLE_DATA_STORAGE_KEY,
                     );
 
-                if (
-                    savedInterchangeableData == null ||
+                const changed =
+                    savedInterchangeableData != null &&
                     hasDataChanged(
                         savedInterchangeableData,
                         interchangeableDataFromApi,
-                    )
-                ) {
+                    );
+
+                if (savedInterchangeableData == null || changed) {
                     interchangeableData.value =
                         interchangeableDataFromApi;
 
@@ -148,10 +154,46 @@ export const useGoogleSheets = () => {
                         INTERCHANGEABLE_DATA_STORAGE_KEY,
                         interchangeableDataFromApi,
                     );
+
+                    if (changed) hasUpdates = true;
                 } else {
-                    interchangeableData.value =
-                        savedInterchangeableData;
+                    interchangeableData.value = savedInterchangeableData;
                 }
+            }
+
+            if (failedSheets.length > 0) {
+                console.error(
+                    "[Google Sheets] Ошибки загрузки:",
+                    errors,
+                );
+
+                if (!hasActiveSyncError) {
+                    notification.error({
+                        title: "Ошибка получения данных",
+                        content:
+                            "Не удалось загрузить: " +
+                            failedSheets.join(", "),
+                        duration: 4000,
+                        closable: false,
+                    });
+                }
+
+                hasActiveSyncError = true;
+                return;
+            }
+
+            hasActiveSyncError = false;
+
+            if (hasUpdates) {
+                console.log(
+                    `Данные в Local Storage обновлены. Интервал проверки: ${CHECK_INTERVAL / 60_000} мин.`,
+                );
+
+                notification.success({
+                    title: "Данные обновлены",
+                    duration: 2000,
+                    closable: false,
+                });
             }
         } finally {
             isChecking = false;
@@ -175,38 +217,51 @@ export const useGoogleSheets = () => {
                 INTERCHANGEABLE_DATA_STORAGE_KEY,
             );
 
+        const savedConfigData =
+            LocalStorage.get<IGoogleTableData>(
+                CONFIG_DATA_STORAGE_KEY,
+            );
+
         if (savedActualData) {
             actualData.value = savedActualData;
         }
 
         if (savedInterchangeableData) {
-            interchangeableData.value =
-                savedInterchangeableData;
+            interchangeableData.value = savedInterchangeableData;
         }
 
-        try {
-            isLoading.value = true;
-
-            await loadGoogleSheets();
-
-            intervalId = setInterval(() => {
-                void loadGoogleSheets().catch(error => {
-                    reportAppError(
-                        "Ошибка автоматического обновления Google Sheets",
-                        error,
-                    );
-                });
-
-                console.log(
-                    `Данные обновлены. Частота обновления: ${CHECK_INTERVAL / 60_000} мин.`,
+        if (savedConfigData) {
+            try {
+                initializeConfig(savedConfigData);
+            } catch (error) {
+                reportAppError(
+                    "Ошибка загрузки локальной конфигурации",
+                    error,
                 );
-            }, CHECK_INTERVAL);
-        } catch (error) {
-            isStarted = false;
-            throw error;
-        } finally {
-            isLoading.value = false;
+            }
         }
+
+        isLoading.value = false;
+
+        // void loadGoogleSheets().catch(error => {
+        //     reportAppError(
+        //         "Ошибка первоначального обновления Google Sheets",
+        //         error,
+        //     );
+        // });
+
+        // intervalId = setInterval(() => {
+        //     void loadGoogleSheets().catch(error => {
+        //         reportAppError(
+        //             "Ошибка автоматического обновления Google Sheets",
+        //             error,
+        //         );
+        //     });
+
+        //     console.log(
+        //         `Проверка обновлений. Интервал: ${CHECK_INTERVAL / 60_000} мин.`,
+        //     );
+        // }, CHECK_INTERVAL);
     }
 
     function stopApp() {
