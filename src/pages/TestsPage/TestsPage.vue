@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import {
@@ -18,11 +17,11 @@ import type { FormInst, FormRules, SelectOption } from "naive-ui";
 import PenIcon from "@/components/icons/PenIcon.vue";
 import TrashBinIcon from "@/components/icons/TrashBinIcon.vue";
 
-import { capitalize } from "@/utils/normalize";
+import { capitalize, normalize, normalizeForSorting } from "@/utils/normalize";
 import { CONTRAGENTS, CONST_TITLES } from "@/configs/CONFIG_CONST";
 import { useUserData } from "@/stores/userDataStore";
 import { useTableTests } from "@/composables/useTableTests";
-import { normalize, normalizeForSorting } from "@/utils/normalize";
+import type { TestListRecord } from "@/composables/useTableTests";
 
 type ActualData = {
     values?: (string | number)[][] | null;
@@ -30,19 +29,10 @@ type ActualData = {
 
 type ResultFilter = "all" | "suitable" | "unsuitable";
 
-type TestRecord = (typeof getAllTests extends never ? never : {
-    id: string;
-    testedAt: number;
-    comment: string;
-    isSuitable: boolean;
-    contragentKey: string;
-    nomenclatureKey: string;
-});
-
 type TestGroup = {
     contragentKey: string;
     nomenclatureKey: string;
-    tests: TestRecord[];
+    tests: TestListRecord[];
 };
 
 const props = defineProps<{
@@ -348,6 +338,22 @@ const filteredTestCount = computed(() =>
     filteredTests.value.length
 );
 
+// Отдел пользователя
+
+const getDepartmentLabel = (
+    department: TestListRecord["department"],
+): string => {
+    if (department === "sales") {
+        return "Отдел продаж";
+    }
+
+    if (department === "procurement") {
+        return "Отдел закупок";
+    }
+
+    return "Отдел не указан";
+};
+
 // Редактирование теста
 
 const editingTestId = ref<string | null>(null);
@@ -365,7 +371,7 @@ const selectedEditSuitability = computed<string>({
     },
 });
 
-const startEditing = (test: TestRecord) => {
+const startEditing = (test: TestListRecord) => {
     if (isSavingEdit.value || deletingTestId.value) {
         return;
     }
@@ -465,8 +471,6 @@ onMounted(() => {
         </header>
 
         <div class="workspace">
-            <!-- Добавление теста -->
-
             <section class="form-panel">
                 <div class="panel-heading">
                     <div class="heading-icon">
@@ -558,8 +562,6 @@ onMounted(() => {
                 </NForm>
             </section>
 
-            <!-- История тестирования -->
-
             <section class="history-panel">
                 <div class="panel-heading">
                     <div class="heading-icon history-icon">
@@ -639,8 +641,6 @@ onMounted(() => {
                         ])"
                         class="test-group"
                     >
-                        <!-- Заголовок карточки -->
-
                         <div class="group-header">
                             <div class="record-info">
                                 <h3>
@@ -663,8 +663,6 @@ onMounted(() => {
                                 }}
                             </span>
                         </div>
-
-                        <!-- История карточки -->
 
                         <div class="group-history">
                             <div
@@ -759,9 +757,15 @@ onMounted(() => {
                                         </div>
 
                                         <div class="test-record-footer">
-                                            <span class="record-date">
-                                                {{ formatTestDate(test.testedAt) }}
-                                            </span>
+                                            <div class="record-meta">
+                                                <span class="record-date">
+                                                    {{ formatTestDate(test.testedAt) }}
+                                                </span>
+
+                                                <span class="record-department">
+                                                    {{ getDepartmentLabel(test.department) }}
+                                                </span>
+                                            </div>
 
                                             <div class="record-actions">
                                                 <NButton
@@ -1202,9 +1206,22 @@ onMounted(() => {
     overflow-wrap: anywhere;
 }
 
+.record-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+}
+
 .record-date {
     color: var(--muted);
     font-size: 11px;
+    white-space: nowrap;
+}
+
+.record-department {
+    color: #85827b;
+    font-size: 10px;
     white-space: nowrap;
 }
 

@@ -15,6 +15,7 @@ import {
     type TestUpdate,
     type UserDataSnapshot,
 } from "@/services/supabase/userDataService";
+import type { Department } from "@/configs/permissions";
 
 type RealtimePayload = {
     table: string;
@@ -101,6 +102,7 @@ function applyRealtimeTestEvent(
         testedAt: row.tested_at,
         comment: row.comment,
         isSuitable: row.is_suitable,
+        department: row.department === "sales" || row.department === "procurement" ? row.department : null,
     };
 
     removeTestFromState(record.id);
@@ -339,6 +341,7 @@ async function addTest(
     testedAt: number,
     comment: string,
     isSuitable: boolean,
+    department: Department,
 ): Promise<TestRecord> {
     const record = await createTestRequest(
         contragentKey,
@@ -346,6 +349,7 @@ async function addTest(
         testedAt,
         comment,
         isSuitable,
+        department,
     );
 
     const key = makeClientRowKey(

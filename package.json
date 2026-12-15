@@ -57,7 +57,8 @@
     "pinia": "^4.0.3",
     "sortablejs": "^1.15.7",
     "vue": "^3.5.41",
-    "vue-router": "^5.3.1"
+    "vue-router": "^5.3.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

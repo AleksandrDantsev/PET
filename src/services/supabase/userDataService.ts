@@ -1,11 +1,14 @@
 
 import { supabase } from "@/services/supabase/client";
+import type { Department } from "@/configs/permissions";
+
 
 export type TestRecord = {
     id: string;
     testedAt: number;
     comment: string;
     isSuitable: boolean;
+    department: Department | null;
 };
 
 export type TestUpdate = Partial<
@@ -43,10 +46,11 @@ type TestRow = {
     tested_at: number;
     comment: string;
     is_suitable: boolean;
+    department: Department | null;
 };
 
 const TEST_SELECT_FIELDS =
-    "id, contragent_key, nomenclature_key, tested_at, comment, is_suitable";
+    "id, contragent_key, nomenclature_key, tested_at, comment, is_suitable, department";
 
 function mapTestRow(row: TestRow): TestRecord {
     return {
@@ -54,6 +58,7 @@ function mapTestRow(row: TestRow): TestRecord {
         testedAt: Number(row.tested_at),
         comment: row.comment,
         isSuitable: row.is_suitable,
+        department: row.department,
     };
 }
 
@@ -237,6 +242,7 @@ export async function createTest(
     testedAt: number,
     comment: string,
     isSuitable: boolean,
+    department: Department,
 ): Promise<TestRecord> {
     const { data, error } = await supabase
         .from("row_tests")
@@ -246,6 +252,7 @@ export async function createTest(
             tested_at: testedAt,
             comment: comment.trim(),
             is_suitable: isSuitable,
+            department,
         })
         .select(TEST_SELECT_FIELDS)
         .single();

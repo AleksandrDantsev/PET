@@ -1,15 +1,17 @@
-
 import { computed } from "vue";
 
 import type { DataObject } from "@/types/TableSheetData";
 import { CONST_TITLES } from "@/configs/CONFIG_CONST";
 import { normalize } from "@/utils/normalize";
 import { useUserData } from "@/stores/userDataStore";
+import { useAppAuthorization } from "@/composables/useAppAuthorization";
 
 import type {
     TestRecord,
     TestUpdate,
 } from "@/services/supabase/userDataService";
+
+import type { Department } from "@/configs/permissions";
 
 export type TestListRecord = TestRecord & {
     contragentKey: string;
@@ -25,6 +27,10 @@ export type TestInput = {
 };
 
 export const useTableTests = () => {
+    const {
+        authorizedDepartment,
+    } = useAppAuthorization();
+
     const {
         tests,
         addTest: createTest,
@@ -98,12 +104,22 @@ export const useTableTests = () => {
             throw new Error("Некорректная дата тестирования");
         }
 
+        const department = authorizedDepartment.value;
+
+        if (
+            department !== "sales" &&
+            department !== "procurement"
+        ) {
+            throw new Error("Не определён отдел пользователя");
+        }
+
         await createTest(
             contragentKey,
             nomenclatureKey,
             input.testedAt,
             input.comment,
             input.isSuitable,
+            department as Department,
         );
     };
 

@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import {
@@ -87,6 +86,15 @@ const isFormChanged = computed(() => {
 
 const formatDate = (timestamp: number): string =>
     new Date(timestamp).toLocaleDateString("ru-RU");
+
+const getDepartmentLabel = (
+    department: TestRecord["department"],
+): string => {
+    if (department === "sales") return "Продажи";
+    if (department === "procurement") return "Закупки";
+
+    return "Не указан";
+};
 
 const getDisplayedSuitability = (test: TestRecord): boolean =>
     suitabilityOverrides.value[test.id] ?? test.isSuitable;
@@ -276,11 +284,22 @@ const isSuitableText = (condition: boolean) =>
         </template>
 
         <div class="product-test-panel">
+            <!-- Заголовок -->
             <div class="product-test-header">
                 <div class="product-test-heading">
-                    <span class="product-test-title">
-                        История тестирований
-                    </span>
+                    <div class="product-test-heading-icon">
+                        <FlaskIcon />
+                    </div>
+
+                    <div class="product-test-heading-text">
+                        <span class="product-test-title">
+                            История тестирований
+                        </span>
+
+                        <span class="product-test-subtitle">
+                            Результаты проверки номенклатуры
+                        </span>
+                    </div>
 
                     <span class="product-test-count">
                         {{ testRecords.length }}
@@ -292,16 +311,18 @@ const isSuitableText = (condition: boolean) =>
                     size="small"
                     type="primary"
                     secondary
+                    class="product-test-add-button"
                     @click="startAdding"
                 >
                     <template #icon>
                         <span class="add-icon">+</span>
                     </template>
 
-                    Добавить
+                    Добавить тест
                 </NButton>
             </div>
 
+            <!-- История -->
             <div
                 v-if="testRecords.length"
                 class="product-test-list"
@@ -310,12 +331,32 @@ const isSuitableText = (condition: boolean) =>
                     v-for="test in testRecords"
                     :key="test.id"
                     class="product-test-row"
+                    :class="{
+                        'product-test-row--unsuitable':
+                            !getDisplayedSuitability(test),
+                    }"
                 >
-                    <div class="product-test-info">
+                    <div class="product-test-meta">
                         <span class="product-test-date">
                             {{ formatDate(test.testedAt) }}
                         </span>
 
+                        <span
+                            class="product-test-department"
+                            :class="{
+                                'product-test-department--sales':
+                                    test.department === 'sales',
+                                'product-test-department--procurement':
+                                    test.department === 'procurement',
+                                'product-test-department--unknown':
+                                    !test.department,
+                            }"
+                        >
+                            {{ getDepartmentLabel(test.department) }}
+                        </span>
+                    </div>
+
+                    <div class="product-test-comment-wrapper">
                         <NTooltip
                             v-if="test.comment"
                             placement="top"
@@ -338,6 +379,26 @@ const isSuitableText = (condition: boolean) =>
                         </span>
                     </div>
 
+                    <div class="product-test-result">
+                        <span
+                            class="product-test-status"
+                            :class="{
+                                'product-test-status--positive':
+                                    getDisplayedSuitability(test),
+                                'product-test-status--negative':
+                                    !getDisplayedSuitability(test),
+                            }"
+                        >
+                            <span class="product-test-status-dot"></span>
+
+                            {{
+                                isSuitableText(
+                                    getDisplayedSuitability(test)
+                                )
+                            }}
+                        </span>
+                    </div>
+
                     <div class="product-test-actions">
                         <NTooltip
                             placement="top"
@@ -354,11 +415,7 @@ const isSuitableText = (condition: boolean) =>
                                 />
                             </template>
 
-                            {{
-                                isSuitableText(
-                                    getDisplayedSuitability(test)
-                                )
-                            }}
+                            Изменить результат
                         </NTooltip>
 
                         <NTooltip
@@ -402,92 +459,96 @@ const isSuitableText = (condition: boolean) =>
                 </div>
             </div>
 
+            <!-- Пустая история -->
             <div
                 v-else-if="!showForm"
                 class="product-test-empty"
             >
-                <FlaskIcon />
-                <span>История тестирований пока пуста</span>
+                <div class="product-test-empty-icon">
+                    <FlaskIcon />
+                </div>
+
+                <div class="product-test-empty-text">
+                    <span>История пока пуста</span>
+                    <small>Добавьте первое тестирование номенклатуры</small>
+                </div>
             </div>
 
+            <!-- Форма -->
             <div
                 v-if="showForm"
                 class="product-test-form"
             >
-                <div class="product-test-form-header">
+                <div class="product-test-form-heading">
                     <span class="product-test-form-title">
-                        {{
-                            editingTestId
-                                ? "Редактирование"
-                                : "Новое тестирование"
-                        }}
+                        {{ editingTestId ? "Редактирование" : "Новое тестирование" }}
+                    </span>
+
+                    <span class="product-test-form-hint">
+                        Заполните данные проверки
                     </span>
                 </div>
 
-                <NPopover
-                    v-model:show="showDatePicker"
-                    trigger="click"
-                    placement="bottom-start"
-                >
-                    <template #trigger>
-                        <button
-                            type="button"
-                            class="product-test-date-trigger"
+                <div class="product-test-form-fields">
+                    <NPopover
+                        v-model:show="showDatePicker"
+                        trigger="click"
+                        placement="bottom-start"
+                    >
+                        <template #trigger>
+                            <button
+                                type="button"
+                                class="product-test-date-trigger"
+                                :class="{
+                                    'product-test-date-trigger--open': showDatePicker,
+                                }"
+                            >
+                                <CalendarIcon />
+
+                                <span>
+                                    {{
+                                        formDate
+                                            ? formatDate(formDate)
+                                            : "Выбрать дату"
+                                    }}
+                                </span>
+
+                                <ChevronIcon class="product-test-date-chevron" />
+                            </button>
+                        </template>
+
+                        <NDatePicker
+                            v-model:value="formDate"
+                            type="date"
+                            :actions="[]"
+                            @update:value="showDatePicker = false"
+                        />
+                    </NPopover>
+
+                    <NInput
+                        v-model:value="formComment"
+                        class="product-test-comment-input"
+                        size="small"
+                        placeholder="Комментарий к тестированию"
+                        maxlength="500"
+                        clearable
+                    />
+
+                    <div class="product-test-form-result">
+                        <span
                             :class="{
-                                'product-test-date-trigger--open': showDatePicker,
+                                'product-test-result--positive': formIsSuitable,
+                                'product-test-result--negative': !formIsSuitable,
                             }"
                         >
-                            <span class="product-test-date-icon">
-                                <CalendarIcon />
-                            </span>
+                            {{ formIsSuitable ? "Подходит" : "Не подходит" }}
+                        </span>
 
-                            <span class="product-test-date-value">
-                                {{
-                                    formDate
-                                        ? formatDate(formDate)
-                                        : "Выбрать дату"
-                                }}
-                            </span>
-
-                            <span class="product-test-date-hint">
-                                Укажите дату проведения тестов
-                            </span>
-
-                            <ChevronIcon class="product-test-date-chevron" />
-                        </button>
-                    </template>
-
-                    <NDatePicker
-                        v-model:value="formDate"
-                        type="date"
-                        :actions="[]"
-                        @update:value="showDatePicker = false"
-                    />
-                </NPopover>
-
-                <NInput
-                    v-model:value="formComment"
-                    class="product-test-comment-input"
-                    size="small"
-                    placeholder="Комментарий к тестированию"
-                    maxlength="500"
-                    clearable
-                />
-
-                <div class="product-test-form-result">
-                    <span
-                        :class="{
-                            'product-test-result--positive': formIsSuitable,
-                            'product-test-result--negative': !formIsSuitable,
-                        }"
-                    >
-                        {{ formIsSuitable ? "Подходит" : "Не подходит" }}
-                    </span>
-
-                    <NSwitch
-                        v-model:value="formIsSuitable"
-                        size="small"
-                    />
+                        <NSwitch
+                            v-model:value="formIsSuitable"
+                            size="small"
+                        />
+                    </div>
                 </div>
 
                 <div class="product-test-form-actions">
@@ -511,12 +572,27 @@ const isSuitableText = (condition: boolean) =>
                     </NButton>
                 </div>
             </div>
+
+            <!-- Нижняя линия -->
+            <div
+                v-if="!showForm && testRecords.length"
+                class="product-test-footer"
+            >
+                <span>Всего проверок: {{ testRecords.length }}</span>
+
+                <span v-if="latestTest">
+                    Последняя:
+                    {{ formatDate(latestTest.testedAt) }}
+                </span>
+            </div>
         </div>
     </NPopover>
 </template>
 
 <style scoped lang="scss">
-$colorSvg: #a0a0a0;
+$green: #329b70;
+$red: #d45b5b;
+$blue: #638bd4;
 
 .product-test-indicator {
     display: inline-flex;
@@ -526,7 +602,7 @@ $colorSvg: #a0a0a0;
     width: 22px;
     height: 22px;
     padding: 2px;
-    color: $colorSvg;
+    color: #a0a0a0;
     cursor: pointer;
     border-radius: 6px;
     transition:
@@ -540,21 +616,21 @@ $colorSvg: #a0a0a0;
     }
 
     &:hover {
-        color: #e7ca26;
-        background: #e2c72d1a;
+        color: #d6b93b;
+        background: rgb(214 185 59 / 9%);
     }
 
     &--suitable {
-        color: #32a56f;
+        color: $green;
 
         &:hover {
             color: #27895b;
-            background: rgb(50 165 111 / 10%);
+            background: rgb(50 155 112 / 10%);
         }
     }
 
     &--unsuitable {
-        color: #d45b5b;
+        color: $red;
 
         &:hover {
             color: #bd4444;
@@ -563,101 +639,183 @@ $colorSvg: #a0a0a0;
     }
 }
 
+// Основная панель
 .product-test-panel {
-    width: 510px;
-    max-width: calc(100vw - 40px);
-    padding: 6px 8px;
+    width: 660px;
+    max-width: calc(100vw - 32px);
+    padding: 12px 14px 9px;
     contain: layout;
 }
 
+// Заголовок
 .product-test-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    min-height: 32px;
-    margin-bottom: 6px;
+    gap: 16px;
+    min-height: 39px;
+    margin-bottom: 10px;
 }
 
 .product-test-heading {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 10px;
+    min-width: 0;
+}
+
+.product-test-heading-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    color: $blue;
+    background: rgb(99 139 212 / 10%);
+    border-radius: 9px;
+
+    :deep(svg) {
+        width: 17px;
+        height: 17px;
+    }
+}
+
+.product-test-heading-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     min-width: 0;
 }
 
 .product-test-title {
+    color: var(--n-text-color);
     font-size: 13px;
     font-weight: 650;
-    letter-spacing: -0.1px;
+    letter-spacing: -0.2px;
+}
+
+.product-test-subtitle {
+    color: var(--n-text-color-3);
+    font-size: 10px;
 }
 
 .product-test-count {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 19px;
-    height: 19px;
-    padding: 0 5px;
+    min-width: 21px;
+    height: 21px;
+    padding: 0 6px;
     color: var(--n-text-color-2);
     font-size: 10px;
     font-weight: 650;
+    font-variant-numeric: tabular-nums;
     background: var(--n-color-embedded);
-    border-radius: 20px;
+    border: 1px solid var(--n-border-color);
+    border-radius: 7px;
 }
 
+.product-test-add-button {
+    flex-shrink: 0;
+}
+
+// Список
 .product-test-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    max-height: 280px;
+    gap: 3px;
+    max-height: 290px;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    padding: 1px 2px 3px 0;
 }
 
 .product-test-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: 102px minmax(0, 1fr) 105px 100px;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
-    min-height: 32px;
-    padding: 2px 4px;
-    border-bottom: 1px solid var(--n-divider-color);
-    border-radius: 5px;
-    transition: background-color 0.15s ease;
-
-    &:last-child {
-        border-bottom-color: transparent;
-    }
+    min-height: 39px;
+    padding: 6px 10px;
+    margin-bottom: 2px;
+    background: var(--n-color-embedded);
+    border: 1px solid transparent;
+    border-radius: 3px;
+    transition:
+        background-color 0.15s ease,
+        border-color 200ms ease;
 
     &:hover {
-        background: var(--n-color-embedded);
+        background: var(--n-color-hover);
+        border-color: #e0e0e0ea;
+    }
+
+    &--unsuitable {
+        background: rgb(212 91 91 / 3%);
     }
 }
 
-.product-test-info {
+// Дата и отдел
+.product-test-meta {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
     min-width: 0;
-    overflow: hidden;
 }
 
 .product-test-date {
-    flex-shrink: 0;
+    color: var(--n-text-color);
     font-size: 11px;
     font-weight: 650;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 
-.product-test-comment {
+.product-test-department {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    max-width: 100%;
+    padding: 2px 5px;
+    overflow: hidden;
+    font-size: 9px;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: 4px;
+
+    &--sales {
+        color: #5b91d5;
+        background: rgb(91 145 213 / 11%);
+    }
+
+    &--procurement {
+        color: #b28a4c;
+        background: rgb(178 138 76 / 12%);
+    }
+
+    &--unknown {
+        color: var(--n-text-color-3);
+        background: var(--n-color);
+    }
+}
+
+// Комментарий
+.product-test-comment-wrapper {
     min-width: 0;
+    overflow: hidden;
+}
+
+.product-test-comment {
+    display: block;
     overflow: hidden;
     color: var(--n-text-color-2);
     font-size: 11px;
-    line-height: 1.3;
+    line-height: 1.4;
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: help;
@@ -668,54 +826,207 @@ $colorSvg: #a0a0a0;
     font-style: italic;
 }
 
+// Результат
+.product-test-result {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    min-width: 0;
+}
+
+.product-test-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+
+    &--positive {
+        color: $green;
+
+        .product-test-status-dot {
+            background: $green;
+            box-shadow: 0 0 0 3px rgb(50 155 112 / 11%);
+        }
+    }
+
+    &--negative {
+        color: $red;
+
+        .product-test-status-dot {
+            background: $red;
+            box-shadow: 0 0 0 3px rgb(212 91 91 / 11%);
+        }
+    }
+}
+
+.product-test-status-dot {
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-radius: 50%;
+}
+
+// Кнопки
 .product-test-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    flex: 0 0 auto;
     gap: 3px;
-    min-width: 90px;
+    min-width: 0;
 }
 
+.product-test-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 25px;
+    width: 25px;
+    height: 25px;
+    padding: 0;
+    color: #9299a3;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    transition:
+        color 0.15s ease,
+        background-color 0.15s ease;
+
+    :deep(svg) {
+        display: block;
+        width: 14px;
+        height: 14px;
+        color: inherit;
+        stroke: currentColor;
+    }
+
+    &:hover:not(:disabled) {
+        color: var(--n-text-color);
+        background: var(--n-color-hover);
+    }
+
+    &:disabled {
+        cursor: not-allowed;
+        opacity: 0.4;
+    }
+
+    &--danger:hover:not(:disabled) {
+        color: $red;
+        background: rgb(217 75 75 / 10%);
+    }
+}
+
+// Пустая история
+.product-test-empty {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+    padding: 0 12px;
+    background: var(--n-color-embedded);
+    border: 1px dashed var(--n-border-color);
+    border-radius: 9px;
+}
+
+.product-test-empty-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    color: var(--n-text-color-3);
+    background: var(--n-color);
+    border-radius: 9px;
+
+    :deep(svg) {
+        width: 18px;
+        height: 18px;
+    }
+}
+
+.product-test-empty-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+
+    span {
+        color: var(--n-text-color);
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    small {
+        color: var(--n-text-color-3);
+        font-size: 10px;
+    }
+}
+
+// Форма
 .product-test-form {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    margin-top: 6px;
-    padding-top: 10px;
-    border-top: 1px solid var(--n-divider-color);
+    gap: 10px;
+    margin-top: 9px;
+    padding: 12px;
+    background: var(--n-color-embedded);
+    border: 1px solid var(--n-border-color);
+    border-radius: 9px;
 }
 
-.product-test-form-header {
+.product-test-form-heading {
     display: flex;
-    align-items: center;
-    min-height: 15px;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 
 .product-test-form-title {
+    color: var(--n-text-color);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 650;
+}
+
+.product-test-form-hint {
+    color: var(--n-text-color-3);
+    font-size: 10px;
+}
+
+.product-test-form-fields {
+    display: grid;
+    grid-template-columns: 125px minmax(0, 1fr) 115px;
+    align-items: center;
+    gap: 8px;
 }
 
 .product-test-date-trigger {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 7px;
     box-sizing: border-box;
     width: 100%;
-    height: 28px;
-    padding: 0 9px;
+    height: 30px;
+    padding: 0 8px;
     color: var(--n-text-color-2);
+    font-size: 11px;
     cursor: pointer;
     background: var(--n-color);
     border: 1px solid var(--n-border-color);
-    border-radius: var(--n-border-radius);
+    border-radius: 6px;
     outline: none;
     transition:
         background-color 0.15s ease,
         border-color 0.15s ease,
-        box-shadow 0.15s ease,
         color 0.15s ease;
+
+    :deep(svg) {
+        width: 14px;
+        height: 14px;
+        flex-shrink: 0;
+        color: #9299a3;
+    }
 
     &:hover,
     &--open {
@@ -729,62 +1040,9 @@ $colorSvg: #a0a0a0;
     }
 }
 
-.product-test-date-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
-    color: #9299a3;
-
-    :deep(svg) {
-        display: block;
-        width: 15px;
-        height: 15px;
-        color: inherit;
-        stroke: currentColor;
-    }
-}
-
-.product-test-date-value {
-    flex: 0 0 auto;
-    min-width: 0;
-    overflow: hidden;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-}
-
-.product-test-date-hint {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--n-text-color-3);
-    font-size: 10px;
-    font-style: italic;
-    font-weight: 400;
-    line-height: 1;
-    text-align: right;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .product-test-date-chevron {
-    flex: 0 0 14px;
-    width: 14px;
-    height: 14px;
-    color: #9299a3;
+    margin-left: auto;
     transition: transform 0.15s ease;
-
-    :deep(svg) {
-        color: inherit;
-        stroke: currentColor;
-    }
 }
 
 .product-test-date-trigger--open .product-test-date-chevron {
@@ -793,9 +1051,9 @@ $colorSvg: #a0a0a0;
 
 .product-test-comment-input {
     width: 100%;
+    min-width: 0;
 
     :deep(.n-input) {
-        box-sizing: border-box;
         width: 100%;
     }
 }
@@ -804,18 +1062,22 @@ $colorSvg: #a0a0a0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: 28px;
-    padding: 0 2px;
-    font-size: 12px;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 7px;
+    background: var(--n-color);
+    border: 1px solid var(--n-border-color);
+    border-radius: 6px;
+    font-size: 10px;
 }
 
 .product-test-result--positive {
-    color: #3a9b70;
+    color: $green;
     font-weight: 600;
 }
 
 .product-test-result--negative {
-    color: #d45b5b;
+    color: $red;
     font-weight: 600;
 }
 
@@ -827,60 +1089,69 @@ $colorSvg: #a0a0a0;
     padding-top: 2px;
 }
 
-.product-test-icon-button {
-    display: inline-flex;
+// Нижняя строка
+.product-test-footer {
+    display: flex;
     align-items: center;
-    justify-content: center;
-    flex: 0 0 26px;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    color: #9299a3;
-    cursor: pointer;
-    background: transparent;
-    border: 0;
-    border-radius: 6px;
-    transition:
-        color 0.15s ease,
-        background-color 0.15s ease;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+    padding-top: 7px;
+    color: var(--n-text-color-3);
+    font-size: 9px;
+    border-top: 1px solid var(--n-divider-color);
+}
 
-    :deep(svg) {
-        display: block;
-        width: 15px;
-        height: 15px;
-        color: inherit;
-        stroke: currentColor;
+// Адаптация
+@media (max-width: 600px) {
+    .product-test-panel {
+        width: calc(100vw - 32px);
     }
 
-    &:hover:not(:disabled) {
-        color: var(--n-text-color);
-        background: var(--n-color-hover);
+    .product-test-row {
+        grid-template-columns: 90px minmax(0, 1fr) 90px;
+        gap: 7px;
     }
 
-    &:disabled {
-        cursor: not-allowed;
-        opacity: 0.45;
+    .product-test-result {
+        display: none;
     }
 
-    &--danger:hover:not(:disabled) {
-        color: #d94b4b;
-        background: rgb(217 75 75 / 10%);
+    .product-test-form-fields {
+        grid-template-columns: 1fr;
+    }
+
+    .product-test-form-result {
+        min-height: 32px;
     }
 }
 
-.product-test-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 62px;
-    color: var(--n-text-color-3);
-    font-size: 12px;
+@media (max-width: 420px) {
+    .product-test-row {
+        grid-template-columns: 1fr auto;
+    }
 
-    svg {
-        width: 18px;
-        height: 18px;
-        opacity: 0.65;
+    .product-test-meta {
+        grid-column: 1;
+    }
+
+    .product-test-comment-wrapper {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        padding-bottom: 3px;
+    }
+
+    .product-test-actions {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .product-test-header {
+        gap: 6px;
+    }
+
+    .product-test-subtitle {
+        display: none;
     }
 }
 </style>
