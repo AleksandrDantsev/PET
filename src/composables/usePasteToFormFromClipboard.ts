@@ -18,7 +18,7 @@ const getNomeclature = (text: string | undefined): string | null => {
     const args = [
         ["1810", "1881", "BPF", "Oil", "PCO", "d=28", "38 мм", "38мм", "48 мм", "48мм", "-50"],
         ["ручка", "крышка", "колпачок"],
-        ["гр.", "гр", "мешок", "Resilux"],
+        ["гр.", "гр ", "мешок", "Resilux"],
     ].flat();
 
     for (const arg of args) {
