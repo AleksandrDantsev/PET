@@ -1,7 +1,8 @@
-
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { NAutoComplete, NEmpty } from "naive-ui";
+import { NInput, NEmpty } from "naive-ui";
+import { useCopyToClipboard } from "@/composables/useCopyToClipboard";
+import { cutOverflowedText, normalizeForSorting } from "@/utils/normalize";
 import { exportSearchResults as exportToExcel } from "@/utils/exportSearchResults";
 import type {
     DataObject,
@@ -11,12 +12,9 @@ import type {
 import { dataToObjects } from "@/helpers/dataHandlers";
 import { check } from "@/helpers/checkInterchangeablePositions";
 import { ih } from "@/helpers/interchangeableFilters";
-
 import { CONST_TITLES } from "@/configs/CONFIG_CONST";
-import { normalizeForSorting } from "@/utils/normalize";
 
 import ClientDemandCard from "./ClientDemandCard.vue";
-
 
 const {
     CONTRAGENT,
@@ -32,11 +30,13 @@ const {
 } = CONST_TITLES;
 
 const ALL_TYPES = "Все";
+const ALL_BRANCHES = "Все филиалы";
 
 const CLIENT_NOMENCLATURES_TITLE =
     "Номенклатуры которые берет клиент (разделитель ; )";
 
 type MatchType = "exact" | "interchangeable";
+type MatchFilter = "all" | MatchType;
 
 type DemandSearchResult = {
     demand: DataObject;
@@ -55,15 +55,19 @@ const props = defineProps<{
     interchangeableData: IGoogleTableData | null;
 }>();
 
+const { copy } = useCopyToClipboard();
+
 const searchQuery = ref("");
 const selectedContragent = ref<string | null>(null);
 
 const selectedType = ref(ALL_TYPES);
 const selectedStandard = ref(ALL_TYPES);
 
+const selectedBranch = ref(ALL_BRANCHES);
+const selectedMatchFilter = ref<MatchFilter>("all");
+
 const demandObjects = computed<DataObject[]>(() => {
     if (!props.interchangeableData) return [];
-
     return dataToObjects(props.interchangeableData);
 });
 
@@ -73,18 +77,6 @@ const normalizedSearchQuery = computed(() =>
     normalizeForSorting(searchQueryTrimmed.value),
 );
 
-const contragentNames = computed(() => {
-    const names = new Set<string>();
-
-    for (const demand of demandObjects.value) {
-        const name = getString(demand[CONTRAGENT]).trim();
-
-        if (name) names.add(name);
-    }
-
-    return [...names].sort(compareNames);
-});
-
 function getString(value: unknown): string {
     return value == null ? "" : String(value);
 }
@@ -92,6 +84,55 @@ function getString(value: unknown): string {
 function formatInfo(value: unknown): string {
     return getString(value).trim() || "Не указано";
 }
+
+function compareText(a: unknown, b: unknown): number {
+    return normalizeForSorting(getString(a)).localeCompare(
+        normalizeForSorting(getString(b)),
+        "ru",
+        {
+            sensitivity: "base",
+            numeric: true,
+        },
+    );
+}
+
+function compareNames(a: string, b: string): number {
+    return compareText(a, b);
+}
+
+function compareDemandsAlphabetically(
+    a: DataObject,
+    b: DataObject,
+): number {
+    const fields = [
+        CONTRAGENT,
+        TYPE_OF_PRODUCT,
+        STANDARD,
+        WEIGHT_FROM,
+        WEIGHT_TO,
+        PRIMARY_COLOR,
+        INTERCHANGEABLE_COLORS,
+        POSSIBLE_COLORS,
+    ];
+
+    for (const field of fields) {
+        const result = compareText(a[field], b[field]);
+        if (result !== 0) return result;
+    }
+
+    return 0;
+}
+
+const contragentNames = computed(() => {
+    const names = new Set<string>();
+
+    for (const demand of demandObjects.value) {
+        const name = getString(demand[CONTRAGENT]).trim();
+        if (name) names.add(name);
+    }
+
+    return [...names].sort(compareNames);
+});
 
 function normalizeNomenclature(value: string): string {
     return ih.normalize(value);
@@ -134,14 +175,6 @@ function isExactNomenclatureMatch(
     );
 }
 
-function compareNames(a: string, b: string): number {
-    return normalizeForSorting(a).localeCompare(
-        normalizeForSorting(b),
-        "ru",
-        { sensitivity: "base" },
-    );
-}
-
 function compareClientSearchResults(a: string, b: string): number {
     const query = normalizedSearchQuery.value;
 
@@ -151,16 +184,13 @@ function compareClientSearchResults(a: string, b: string): number {
     const aExact = aNormalized === query;
     const bExact = bNormalized === query;
 
-    if (aExact !== bExact) {
-        return aExact ? -1 : 1;
-    }
+    if (aExact !== bExact) return aExact ? -1 : 1;
 
     return compareNames(a, b);
 }
 
 const matchingClientNames = computed(() => {
     const query = normalizedSearchQuery.value;
-
     if (!query) return [];
 
     return contragentNames.value
@@ -169,17 +199,6 @@ const matchingClientNames = computed(() => {
         )
         .sort(compareClientSearchResults)
         .slice(0, 20);
-});
-
-const clientAutocompleteOptions = computed(() => {
-    const names = normalizedSearchQuery.value
-        ? matchingClientNames.value
-        : contragentNames.value.slice(0, 20);
-
-    return names.map(name => ({
-        label: name,
-        value: name,
-    }));
 });
 
 const clientMatches = computed(() => {
@@ -192,20 +211,20 @@ const clientMatches = computed(() => {
 
 const clientDemands = computed<DataObject[]>(() => {
     const contragent = selectedContragent.value;
-
     if (!contragent) return [];
 
-    return demandObjects.value.filter(demand =>
-        check.checkContragent(
-            getString(demand[CONTRAGENT]),
-            contragent,
-        ),
-    );
+    return demandObjects.value
+        .filter(demand =>
+            check.checkContragent(
+                getString(demand[CONTRAGENT]),
+                contragent,
+            ),
+        )
+        .sort(compareDemandsAlphabetically);
 });
 
 const clientInfo = computed(() => {
     const [firstDemand] = clientDemands.value;
-
     if (!firstDemand) return null;
 
     const {
@@ -214,11 +233,7 @@ const clientInfo = computed(() => {
         [MANAGER]: manager,
     } = firstDemand;
 
-    return {
-        contragent,
-        branch,
-        manager,
-    };
+    return { contragent, branch, manager };
 });
 
 function getUniqueValues(
@@ -230,12 +245,14 @@ function getUniqueValues(
 
     for (const demand of demands) {
         const value = getString(demand[field]).trim();
-
         if (value) values.add(value);
     }
 
     return [...values].sort((a, b) =>
-        a.localeCompare(b, "ru", { numeric }),
+        a.localeCompare(b, "ru", {
+            sensitivity: "base",
+            numeric,
+        }),
     );
 }
 
@@ -255,7 +272,6 @@ function createFilterOptions(
 
     for (const demand of clientDemands.value) {
         const value = getString(demand[field]).trim();
-
         if (!value) continue;
 
         counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -299,6 +315,16 @@ const filteredDemands = computed(() => {
         return matchesType && matchesStandard;
     });
 });
+
+function handleSearchKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && searchQuery.value) {
+        clearSearch();
+    }
+}
+
+function scrollToTop(): void {
+    window.scrollTo({ top: 0 });
+}
 
 function getInterchangeableScore(
     demand: DataObject,
@@ -370,8 +396,7 @@ const searchResults = computed<DemandSearchResult[]>(() => {
     const normalizedQuery = normalizeNomenclature(query);
     const description = ih.getDescriptionProduct(query);
 
-    const exactMatches: DemandSearchResult[] = [];
-    const interchangeableMatches: DemandSearchResult[] = [];
+    const results: DemandSearchResult[] = [];
 
     demandObjects.value.forEach((demand, index) => {
         const isExactMatch = isExactNomenclatureMatch(
@@ -380,7 +405,7 @@ const searchResults = computed<DemandSearchResult[]>(() => {
         );
 
         if (isExactMatch) {
-            exactMatches.push({
+            results.push({
                 demand,
                 matchType: "exact",
                 score: 10000,
@@ -397,7 +422,7 @@ const searchResults = computed<DemandSearchResult[]>(() => {
             return;
         }
 
-        interchangeableMatches.push({
+        results.push({
             demand,
             matchType: "interchangeable",
             score: getInterchangeableScore(demand, description),
@@ -405,24 +430,110 @@ const searchResults = computed<DemandSearchResult[]>(() => {
         });
     });
 
-    interchangeableMatches.sort(
-        (a, b) => b.score - a.score || a.index - b.index,
-    );
+    return results.sort((a, b) => {
+        if (a.matchType !== b.matchType) {
+            return a.matchType === "exact" ? -1 : 1;
+        }
 
-    return [...exactMatches, ...interchangeableMatches];
+        const alphabeticalResult = compareDemandsAlphabetically(
+            a.demand,
+            b.demand,
+        );
+
+        return alphabeticalResult || a.index - b.index;
+    });
 });
 
+// Филиалы, присутствующие именно в результатах поиска.
+const branchOptions = computed<FilterOption[]>(() => {
+    const counts = new Map<string, number>();
+
+    for (const result of searchResults.value) {
+        const branch = getString(
+            result.demand[BRANCH_DELIVERY],
+        ).trim() || "Не указан";
+
+        counts.set(branch, (counts.get(branch) ?? 0) + 1);
+    }
+
+    const branches = [...counts.keys()].sort(compareNames);
+
+    return [
+        {
+            label: ALL_BRANCHES,
+            value: ALL_BRANCHES,
+            count: searchResults.value.length,
+        },
+        ...branches.map(branch => ({
+            label: branch,
+            value: branch,
+            count: counts.get(branch) ?? 0,
+        })),
+    ];
+});
+
+// Фильтрация результатов по филиалу.
+const branchFilteredResults = computed(() => {
+    if (selectedBranch.value === ALL_BRANCHES) {
+        return searchResults.value;
+    }
+
+    return searchResults.value.filter(result => {
+        const branch = getString(
+            result.demand[BRANCH_DELIVERY],
+        ).trim() || "Не указан";
+
+        return branch === selectedBranch.value;
+    });
+});
+
+// Переключение типа совпадения.
+const displayedSearchResults = computed(() => {
+    if (selectedMatchFilter.value === "all") {
+        return branchFilteredResults.value;
+    }
+
+    return branchFilteredResults.value.filter(
+        result => result.matchType === selectedMatchFilter.value,
+    );
+});
+
+// Счётчики для переключателей типа совпадения.
 const exactMatchesCount = computed(() =>
-    searchResults.value.filter(
-        ({ matchType }) => matchType === "exact",
+    branchFilteredResults.value.filter(
+        result => result.matchType === "exact",
     ).length,
 );
 
 const interchangeableMatchesCount = computed(() =>
-    searchResults.value.filter(
-        ({ matchType }) => matchType === "interchangeable",
+    branchFilteredResults.value.filter(
+        result => result.matchType === "interchangeable",
     ).length,
 );
+
+const allMatchesCount = computed(
+    () => branchFilteredResults.value.length,
+);
+
+// Уникальные клиенты в текущей выборке.
+const displayedClientNames = computed(() => {
+    const names = new Set<string>();
+
+    for (const result of displayedSearchResults.value) {
+        const name = getString(result.demand[CONTRAGENT]).trim();
+        if (name) names.add(name);
+    }
+
+    return [...names].sort(compareNames);
+});
+
+function copyClientNames(
+    names: string[],
+    message: string,
+): void {
+    if (!names.length) return;
+    copy(names.join("\n"), message);
+}
 
 const hasSearchResults = computed(
     () =>
@@ -430,15 +541,18 @@ const hasSearchResults = computed(
         searchResults.value.length > 0,
 );
 
-
 function clearSearch(): void {
     searchQuery.value = "";
     selectedContragent.value = null;
+    selectedBranch.value = ALL_BRANCHES;
+    selectedMatchFilter.value = "all";
 }
 
 function handleSearchInput(value: string): void {
     searchQuery.value = value;
     selectedContragent.value = null;
+    selectedBranch.value = ALL_BRANCHES;
+    selectedMatchFilter.value = "all";
 }
 
 function selectClient(name: string): void {
@@ -503,16 +617,18 @@ watch(selectedContragent, resetFilters);
                         />
                     </svg>
 
-                    <n-auto-complete
+                    <n-input
                         :value="searchQuery"
-                        :options="clientAutocompleteOptions"
-                        placeholder="Введите название клиента или номенклатуру..."
+                        placeholder="Введите название клиента или номенклатуры..."
                         :input-props="{
                             autocomplete: 'off',
                             'aria-label': 'Поиск клиента или номенклатуры',
                         }"
                         @update:value="handleSearchInput"
-                        @select="selectClient"
+                        @keydown="handleSearchKeydown"
+                        @focus="($event: FocusEvent) => {
+                            ($event.target as HTMLInputElement).select();
+                        }"
                     />
 
                     <button
@@ -532,9 +648,7 @@ watch(selectedContragent, resetFilters);
                         </svg>
                     </button>
 
-                    <span class="search-field__shortcut">
-                        ESC
-                    </span>
+                    <span class="search-field__shortcut">ESC</span>
                 </div>
 
                 <div class="search-area__hint">
@@ -593,16 +707,12 @@ watch(selectedContragent, resetFilters);
                     <div class="client-overview__meta">
                         <div class="client-overview__meta-item">
                             <span>Филиал</span>
-                            <strong>
-                                {{ formatInfo(clientInfo?.branch) }}
-                            </strong>
+                            <strong>{{ formatInfo(clientInfo?.branch) }}</strong>
                         </div>
 
                         <div class="client-overview__meta-item">
                             <span>Менеджер</span>
-                            <strong>
-                                {{ formatInfo(clientInfo?.manager) }}
-                            </strong>
+                            <strong>{{ formatInfo(clientInfo?.manager) }}</strong>
                         </div>
                     </div>
 
@@ -613,102 +723,104 @@ watch(selectedContragent, resetFilters);
                 </section>
 
                 <section class="content-section">
-                    <div class="section-heading">
-                        <div>
-                            <span class="section-heading__eyebrow">
-                                КАТАЛОГ
-                            </span>
-                            <h2>Потребности клиента</h2>
-                            <p>
-                                {{ filteredDemands.length }} из
-                                {{ clientDemands.length }} записей
-                            </p>
-                        </div>
-
-                        <button
-                            type="button"
-                            class="text-button"
-                            @click="clearSearch"
-                        >
-                            <svg viewBox="0 0 24 24" fill="none">
-                                <path
-                                    d="M19 12A7 7 0 1 1 16.95 7.05M19 5V10H14"
-                                    stroke="currentColor"
-                                    stroke-width="1.7"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                />
-                            </svg>
-                            К поиску
-                        </button>
-                    </div>
-
-                    <div class="filters-panel">
-                        <div class="filters-panel__heading">
-                            <div class="filters-panel__title">
-                                <svg viewBox="0 0 24 24" fill="none">
-                                    <path
-                                        d="M4 7H20M7 12H17M10 17H14"
-                                        stroke="currentColor"
-                                        stroke-width="1.7"
-                                        stroke-linecap="round"
-                                    />
-                                </svg>
-                                Фильтры
+                    <div class="catalog-sticky">
+                        <div class="section-heading">
+                            <div>
+                                <span class="section-heading__eyebrow">
+                                    КАТАЛОГ
+                                </span>
+                                <h2>Потребности клиента</h2>
+                                <p>
+                                    {{ filteredDemands.length }} из
+                                    {{ clientDemands.length }} записей
+                                </p>
                             </div>
 
                             <button
-                                v-if="
-                                    selectedType !== ALL_TYPES ||
-                                        selectedStandard !== ALL_TYPES
-                                "
                                 type="button"
-                                class="filters-reset"
-                                @click="resetFilters"
+                                class="text-button"
+                                @click="() => { clearSearch(); scrollToTop(); }"
                             >
-                                Сбросить
+                                <svg viewBox="0 0 24 24" fill="none">
+                                    <path
+                                        d="M19 12A7 7 0 1 1 16.95 7.05M19 5V10H14"
+                                        stroke="currentColor"
+                                        stroke-width="1.7"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                    />
+                                </svg>
+                                К поиску
                             </button>
                         </div>
 
-                        <div class="filter-group">
-                            <span class="filter-label">Тип продукции</span>
+                        <div class="filters-panel">
+                            <div class="filters-panel__heading">
+                                <div class="filters-panel__title">
+                                    <svg viewBox="0 0 24 24" fill="none">
+                                        <path
+                                            d="M4 7H20M7 12H17M10 17H14"
+                                            stroke="currentColor"
+                                            stroke-width="1.7"
+                                            stroke-linecap="round"
+                                        />
+                                    </svg>
+                                    Фильтры
+                                </div>
 
-                            <div class="filter-options">
                                 <button
-                                    v-for="type in typeOptions"
-                                    :key="type.value"
+                                    v-if="
+                                        selectedType !== ALL_TYPES ||
+                                            selectedStandard !== ALL_TYPES
+                                    "
                                     type="button"
-                                    class="filter-option"
-                                    :class="{
-                                        'filter-option--active':
-                                            selectedType === type.value,
-                                    }"
-                                    @click="selectedType = type.value"
+                                    class="filters-reset"
+                                    @click="resetFilters"
                                 >
-                                    {{ type.label }}
-                                    <span>{{ type.count }}</span>
+                                    Сбросить
                                 </button>
                             </div>
-                        </div>
 
-                        <div class="filter-group">
-                            <span class="filter-label">Стандарт</span>
+                            <div class="filter-group">
+                                <span class="filter-label">Тип продукции</span>
 
-                            <div class="filter-options">
-                                <button
-                                    v-for="standard in standardOptions"
-                                    :key="standard.value"
-                                    type="button"
-                                    class="filter-option"
-                                    :class="{
-                                        'filter-option--active':
-                                            selectedStandard === standard.value,
-                                    }"
-                                    @click="selectedStandard = standard.value"
-                                >
-                                    {{ standard.label }}
-                                    <span>{{ standard.count }}</span>
-                                </button>
+                                <div class="filter-options">
+                                    <button
+                                        v-for="type in typeOptions"
+                                        :key="type.value"
+                                        type="button"
+                                        class="filter-option"
+                                        :class="{
+                                            'filter-option--active':
+                                                selectedType === type.value,
+                                        }"
+                                        @click="selectedType = type.value"
+                                    >
+                                        {{ type.label }}
+                                        <span>{{ type.count }}</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="filter-group">
+                                <span class="filter-label">Стандарт</span>
+
+                                <div class="filter-options">
+                                    <button
+                                        v-for="standard in standardOptions"
+                                        :key="standard.value"
+                                        type="button"
+                                        class="filter-option"
+                                        :class="{
+                                            'filter-option--active':
+                                                selectedStandard === standard.value,
+                                        }"
+                                        @click="selectedStandard = standard.value"
+                                    >
+                                        {{ standard.label }}
+                                        <span>{{ standard.count }}</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -722,9 +834,9 @@ watch(selectedContragent, resetFilters);
                             :key="index"
                             class="demand-item"
                         >
-                            <ClientDemandCard 
-                                :demand="demand" 
-                                :normalized-search-query="normalizedSearchQuery" 
+                            <ClientDemandCard
+                                :demand="demand"
+                                :normalized-search-query="normalizedSearchQuery"
                             />
                         </div>
                     </div>
@@ -749,48 +861,55 @@ watch(selectedContragent, resetFilters);
         <!-- Общий поиск -->
         <template v-else-if="searchQuery.trim()">
             <section class="content-section search-results">
-                <div class="section-heading">
-                    <div>
-                        <span class="section-heading__eyebrow">
-                            РЕЗУЛЬТАТЫ
-                        </span>
-                        <h2>Результаты поиска</h2>
-                        <p>
-                            По запросу «{{ searchQuery.trim() }}»
-                        </p>
-                    </div>
-
-                    <div v-if="searchResults.length" class="search-results__actions">
-                        <div class="result-stats">
-                            <span class="result-stats__exact">
-                                <i />
-                                Точных: {{ exactMatchesCount }}
+                <div class="search-results__sticky">
+                    <div class="section-heading">
+                        <div>
+                            <span class="section-heading__eyebrow">
+                                РЕЗУЛЬТАТЫ
                             </span>
-
-                            <span class="result-stats__similar">
-                                <i />
-                                Взаимозаменяемых: {{ interchangeableMatchesCount }}
-                            </span>
+                            <h2>Результаты поиска</h2>
+                            <p>
+                                По запросу «{{ searchQuery.trim() }}»
+                            </p>
                         </div>
 
-                        <button
-                            type="button"
-                            class="export-button"
-                            @click="handleExport"
+                        <div
+                            v-if="searchResults.length"
+                            class="search-results__actions"
                         >
-                            <svg viewBox="0 0 24 24" fill="none">
-                                <path
-                                    d="M12 3V15M7 10L12 15L17 10M5 19H19"
-                                    stroke="currentColor"
-                                    stroke-width="1.7"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                />
-                            </svg>
-                            Выгрузить в Excel
-                        </button>
+                            <div class="result-stats">
+                                <span class="result-stats__exact">
+                                    <i />
+                                    Точных: {{ exactMatchesCount }}
+                                </span>
+
+                                <span class="result-stats__similar">
+                                    <i />
+                                    Взаимозаменяемых:
+                                    {{ interchangeableMatchesCount }}
+                                </span>
+                            </div>
+
+                            <button
+                                type="button"
+                                class="export-button"
+                                @click="handleExport"
+                            >
+                                <svg viewBox="0 0 24 24" fill="none">
+                                    <path
+                                        d="M12 3V15M7 10L12 15L17 10M5 19H19"
+                                        stroke="currentColor"
+                                        stroke-width="1.7"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                    />
+                                </svg>
+                                Выгрузить в Excel
+                            </button>
+                        </div>
                     </div>
                 </div>
+
                 <!-- Совпадения по клиентам -->
                 <div
                     v-if="clientMatches.length"
@@ -831,8 +950,11 @@ watch(selectedContragent, resetFilters);
                                 </svg>
                             </span>
 
-                            <span class="client-result__name">
-                                {{ name }}
+                            <span
+                                class="client-result__name"
+                                :title="name"
+                            >
+                                {{ cutOverflowedText(name, 50) }}
                             </span>
 
                             <svg
@@ -851,6 +973,208 @@ watch(selectedContragent, resetFilters);
                         </button>
                     </div>
                 </div>
+
+                <!-- Фильтры найденных клиентов -->
+                <div
+                    v-if="searchResults.length"
+                    class="matched-clients"
+                >
+                    <div class="matched-clients__header">
+                        <div>
+                            <h3>Клиенты по найденной позиции</h3>
+                            <span>
+                                {{ displayedClientNames.length }}
+                                клиентов ·
+                                {{ displayedSearchResults.length }}
+                                {{ displayedSearchResults.length === 1 ? "запись" : "записей" }}
+                            </span>
+                        </div>
+
+                        <button
+                            v-if="displayedClientNames.length"
+                            type="button"
+                            class="matched-clients__copy-all"
+                            @click="
+                                copyClientNames(
+                                    displayedClientNames,
+                                    'Список клиентов скопирован',
+                                )
+                            "
+                        >
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <rect
+                                    x="8"
+                                    y="8"
+                                    width="12"
+                                    height="12"
+                                    rx="2"
+                                    stroke="currentColor"
+                                    stroke-width="1.7"
+                                />
+                                <path
+                                    d="M16 8V5C16 3.89543 15.1046 3 14 3H5C3.89543 3 3 3.89543 3 5V14C3 15.1046 3.89543 16 5 16H8"
+                                    stroke="currentColor"
+                                    stroke-width="1.7"
+                                />
+                            </svg>
+                            Копировать список
+                        </button>
+                    </div>
+
+                    <div class="matched-clients__filters">
+                        <div class="matched-clients__filter">
+                            <span class="matched-clients__filter-label">
+                                Филиал
+                            </span>
+
+                            <div
+                                class="radio-options radio-options--branches"
+                                role="radiogroup"
+                                aria-label="Фильтр по филиалу"
+                            >
+                                <button
+                                    v-for="branch in branchOptions"
+                                    :key="branch.value"
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="selectedBranch === branch.value"
+                                    class="radio-option"
+                                    :class="{
+                                        'radio-option--active':
+                                            selectedBranch === branch.value,
+                                    }"
+                                    @click="selectedBranch = branch.value"
+                                >
+                                    <span>{{ branch.label }}</span>
+                                    <span class="radio-option__count">
+                                        {{ branch.count }}
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="matched-clients__filter">
+                            <span class="matched-clients__filter-label">
+                                Тип совпадения
+                            </span>
+
+                            <div
+                                class="radio-options"
+                                role="radiogroup"
+                                aria-label="Тип совпадения"
+                            >
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="selectedMatchFilter === 'all'"
+                                    class="radio-option"
+                                    :class="{
+                                        'radio-option--active':
+                                            selectedMatchFilter === 'all',
+                                    }"
+                                    @click="selectedMatchFilter = 'all'"
+                                >
+                                    <span>Все</span>
+                                    <span class="radio-option__count">
+                                        {{ allMatchesCount }}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="selectedMatchFilter === 'exact'"
+                                    class="radio-option"
+                                    :class="{
+                                        'radio-option--active':
+                                            selectedMatchFilter === 'exact',
+                                    }"
+                                    @click="selectedMatchFilter = 'exact'"
+                                >
+                                    <span>Точные</span>
+                                    <span class="radio-option__count">
+                                        {{ exactMatchesCount }}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="
+                                        selectedMatchFilter === 'interchangeable'
+                                    "
+                                    class="radio-option"
+                                    :class="{
+                                        'radio-option--active':
+                                            selectedMatchFilter === 'interchangeable',
+                                    }"
+                                    @click="selectedMatchFilter = 'interchangeable'"
+                                >
+                                    <span>Взаимозаменяемые</span>
+                                    <span class="radio-option__count">
+                                        {{ interchangeableMatchesCount }}
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="matched-clients__summary">
+                        <div class="matched-clients__summary-item">
+                            <strong>{{ displayedClientNames.length }}</strong>
+                            <span>
+                                {{ displayedClientNames.length === 1 ? "клиент" : "клиентов" }}
+                            </span>
+                        </div>
+
+                        <div class="matched-clients__summary-divider" />
+
+                        <div class="matched-clients__summary-item">
+                            <strong>{{ displayedSearchResults.length }}</strong>
+                            <span>
+                                {{ displayedSearchResults.length === 1 ? "найденная запись" : "найденных записей" }}
+                            </span>
+                        </div>
+
+                        <div class="matched-clients__summary-context">
+                            {{ selectedBranch === ALL_BRANCHES ? "Все филиалы" : selectedBranch }}
+                            <span>·</span>
+                            {{
+                                selectedMatchFilter === "all"
+                                    ? "Все совпадения"
+                                    : selectedMatchFilter === "exact"
+                                        ? "Точные совпадения"
+                                        : "Взаимозаменяемые"
+                            }}
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="displayedClientNames.length"
+                        class="matched-clients__names"
+                    >
+                        <span
+                            v-for="name in displayedClientNames"
+                            :key="name"
+                            class="matched-clients__name"
+                            :title="name"
+                        >
+                            {{ cutOverflowedText(name, 70) }}
+                        </span>
+                    </div>
+
+                    <div
+                        v-else
+                        class="matched-clients__empty-state"
+                    >
+                        <NEmpty
+                            description="Нет клиентов по выбранным фильтрам"
+                            size="small"
+                        />
+                    </div>
+                </div>
+
+                <!-- Подходящие потребности -->
                 <div
                     v-if="searchResults.length"
                     class="result-group"
@@ -859,24 +1183,35 @@ watch(selectedContragent, resetFilters);
                         <div>
                             <h3>Подходящие потребности</h3>
                             <span>
-                                Найдено {{ searchResults.length }} записей
+                                Показано {{ displayedSearchResults.length }}
+                                из {{ searchResults.length }} записей
                             </span>
                         </div>
                     </div>
 
-                    <div class="demands-list">
+                    <div
+                        v-if="displayedSearchResults.length"
+                        class="demands-list"
+                    >
                         <div
-                            v-for="result in searchResults"
+                            v-for="result in displayedSearchResults"
                             :key="result.index"
                             class="demand-item"
                         >
                             <ClientDemandCard
                                 :demand="result.demand"
                                 :match-type="result.matchType"
-                                :normalized-search-query="normalizedSearchQuery" 
+                                :normalized-search-query="normalizedSearchQuery"
                                 show-client
                             />
                         </div>
+                    </div>
+
+                    <div v-else class="empty-state">
+                        <NEmpty
+                            description="Нет записей по выбранным фильтрам"
+                            size="medium"
+                        />
                     </div>
                 </div>
 
@@ -947,35 +1282,45 @@ watch(selectedContragent, resetFilters);
 
 <style scoped lang="scss">
 .client-demands-page {
-    --accent: #527d68;
-    --accent-dark: #3e6652;
-    --accent-soft: #edf4ef;
-    --text: #29352f;
-    --muted: #89958e;
-    --border: #e9eeea;
-    --surface: #ffffff;
-    --background: #f7f9f7;
+    --accent: #47765c;
+    --accent-dark: #315b43;
+    --accent-light: #eaf2ec;
+    --text: #26352c;
+    --text-secondary: #59685e;
+    --muted: #87948b;
+    --border: #e5ebe6;
+    --surface: #fff;
+    --background: #f3f6f3;
 
     width: 100%;
     min-height: 100%;
-    padding: 30px;
+    padding: 28px;
     box-sizing: border-box;
     color: var(--text);
     background: var(--background);
+    font-family: inherit;
+    -webkit-font-smoothing: antialiased;
 }
 
 .page-header {
-    padding: 28px 30px 22px;
+    position: relative;
+    overflow: hidden;
+    padding: 28px 30px 24px;
     margin-bottom: 27px;
-    border: 1px solid #e8eee9;
-    border-radius: 14px;
+    border: 1px solid var(--border);
+    border-radius: 15px;
     background:
-        radial-gradient(
-            circle at 95% 0%,
-            rgb(220 235 224 / 55%),
-            transparent 34%
-        ),
-        #fff;
+        radial-gradient(ellipse at 100% 0%, rgb(199 222 205 / 40%), transparent 38%),
+        linear-gradient(135deg, #fff 0%, #fbfdfb 100%);
+    box-shadow: 0 2px 5px rgb(35 55 41 / 3%), 0 12px 32px rgb(35 55 41 / 3%);
+
+    &::before {
+        position: absolute;
+        inset: 0 0 auto;
+        height: 3px;
+        background: linear-gradient(90deg, #47765c, #8eae95 45%, transparent);
+        content: "";
+    }
 
     &__top {
         display: flex;
@@ -989,44 +1334,61 @@ watch(selectedContragent, resetFilters);
         display: flex;
         flex-direction: column;
         align-items: flex-end;
-        gap: 3px;
+        gap: 5px;
         padding-left: 25px;
-        border-left: 1px solid #e7ece8;
+        border-left: 1px solid var(--border);
     }
 
     &__counter-value {
         color: var(--accent);
-        font-size: 25px;
+        font-size: 30px;
         font-weight: 750;
         line-height: 1;
+        letter-spacing: -1.5px;
+        font-variant-numeric: tabular-nums;
     }
 
     &__counter-label {
         color: var(--muted);
-        font-size: 11px;
+        font-size: 12px;
+        font-weight: 500;
     }
 }
 
 .page-heading {
     &__eyebrow {
-        color: #8a9b8f;
-        font-size: 9px;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--accent);
+        font-size: 10px;
         font-weight: 750;
-        letter-spacing: 1.5px;
+        letter-spacing: 1.7px;
+
+        &::before {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #76a184;
+            box-shadow: 0 0 0 3px rgb(118 161 132 / 13%);
+            content: "";
+        }
     }
 
     h1 {
-        margin: 8px 0 5px;
-        color: #2e3933;
-        font-size: 25px;
-        font-weight: 700;
-        letter-spacing: -0.7px;
+        margin: 9px 0 6px;
+        color: #29382e;
+        font-size: 26px;
+        font-weight: 750;
+        letter-spacing: -0.9px;
+        line-height: 1.2;
     }
 
     p {
         margin: 0;
-        color: #929d96;
-        font-size: 12px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.5;
     }
 }
 
@@ -1035,45 +1397,47 @@ watch(selectedContragent, resetFilters);
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 9px;
-        margin: 10px 2px 0;
-        color: #98a39c;
-        font-size: 10px;
+        gap: 11px;
+        margin: 12px 2px 0;
+        color: #89978d;
+        font-size: 11px;
 
         i {
-            width: 3px;
-            height: 3px;
+            width: 4px;
+            height: 4px;
             border-radius: 50%;
-            background: #bdc8c0;
+            background: #b7c5ba;
         }
     }
 }
 
 .search-field {
     position: relative;
-    min-height: 53px;
-    padding: 0 15px;
-    border: 1px solid #e1e9e3;
-    border-radius: 9px;
+    min-height: 55px;
+    padding: 0 16px;
+    border: 1px solid #dfe8e0;
+    border-radius: 10px;
     background: #fff;
     box-shadow: 0 3px 12px rgb(44 66 51 / 4%);
-    transition:
-        border-color 0.2s ease,
-        box-shadow 0.2s ease;
+    transition: border-color .25s ease, box-shadow .25s ease;
+
+    &:hover {
+        border-color: #c6d7c9;
+    }
 
     &:focus-within {
-        border-color: #9ab6a2;
-        box-shadow: 0 0 0 3px rgb(82 125 104 / 9%);
+        border-color: #81a58a;
+        box-shadow: 0 0 0 3px rgb(71 118 92 / 9%), 0 6px 20px rgb(44 66 51 / 6%);
     }
 
     &__icon {
         position: absolute;
         z-index: 2;
         top: 50%;
-        left: 15px;
-        width: 20px;
-        height: 20px;
-        color: #7d9785;
+        left: 17px;
+        width: 21px;
+        height: 21px;
+        color: #73947c;
         transform: translateY(-50%);
         pointer-events: none;
     }
@@ -1082,23 +1446,24 @@ watch(selectedContragent, resetFilters);
         position: absolute;
         z-index: 3;
         top: 50%;
-        right: 48px;
+        right: 49px;
         display: grid;
         place-items: center;
-        width: 27px;
-        height: 27px;
+        width: 29px;
+        height: 29px;
         padding: 5px;
-        margin-right: 5px;
         border: 0;
-        border-radius: 6px;
-        background: #f1f4f1;
-        color: #8b978f;
+        margin-right: 6px;
+        border-radius: 7px;
+        background: #f0f4f0;
+        color: #7d8b81;
         cursor: pointer;
         transform: translateY(-50%);
-        transition: background 0.15s ease;
+        transition: background .2s ease, color .2s ease;
 
         &:hover {
-            background: #e6ece7;
+            background: #e5eee7;
+            color: var(--accent-dark);
         }
 
         svg {
@@ -1112,34 +1477,30 @@ watch(selectedContragent, resetFilters);
         z-index: 3;
         top: 50%;
         right: 15px;
-        padding: 3px 6px;
-        border: 1px solid #edf0ed;
-        border-radius: 4px;
-        color: #aab3ac;
+        padding: 4px 7px;
+        border: 1px solid #e8eee9;
+        border-radius: 5px;
+        background: #fafcfa;
+        color: #9aa79d;
         font-size: 9px;
-        letter-spacing: 0.4px;
+        font-weight: 650;
+        letter-spacing: .5px;
         pointer-events: none;
         transform: translateY(-50%);
     }
 
-    :deep(.n-auto-complete) {
+    :deep(.n-input) {
         position: absolute;
         z-index: 1;
         inset: 0;
         width: 100%;
         height: 100%;
-    }
-
-    :deep(.n-input) {
         --n-border: transparent;
         --n-border-hover: transparent;
         --n-border-focus: transparent;
         --n-box-shadow-focus: none;
         --n-color: transparent;
         --n-color-focus: transparent;
-
-        width: 100%;
-        height: 100%;
         background: transparent;
         box-shadow: none;
     }
@@ -1150,28 +1511,21 @@ watch(selectedContragent, resetFilters);
     }
 
     :deep(.n-input-wrapper) {
-        padding-left: 48px;
+        padding-left: 49px;
         padding-right: 105px;
     }
 
     :deep(.n-input__input-el) {
-        height: 50px;
+        height: 53px;
         padding: 0 !important;
         color: #344239;
         font-family: inherit;
-        font-size: 13px;
+        font-size: 14px;
 
         &::placeholder {
-            color: #a4aea7;
+            color: #a0aca3;
             opacity: 1;
         }
-    }
-
-    :deep(.n-auto-complete-menu) {
-        overflow: hidden;
-        border: 1px solid #e5ece6;
-        border-radius: 9px;
-        box-shadow: 0 8px 24px rgb(44 66 51 / 10%);
     }
 }
 
@@ -1179,12 +1533,14 @@ watch(selectedContragent, resetFilters);
     display: grid;
     grid-template-columns: minmax(200px, 1.2fr) minmax(0, 2fr) auto;
     align-items: center;
-    gap: 24px;
-    padding: 19px 22px;
+    gap: 25px;
+    padding: 20px 23px;
     margin-bottom: 29px;
-    border: 1px solid #e5ece6;
-    border-radius: 11px;
-    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 3px 12px rgb(35 55 41 / 3%);
+    animation: slide-up .35s ease both;
 
     &__identity {
         display: flex;
@@ -1195,17 +1551,18 @@ watch(selectedContragent, resetFilters);
 
     &__avatar {
         display: grid;
-        flex: 0 0 40px;
+        flex: 0 0 43px;
         place-items: center;
-        width: 40px;
-        height: 40px;
-        border-radius: 10px;
-        background: #edf4ef;
-        color: #60856d;
+        width: 43px;
+        height: 43px;
+        border: 1px solid #e1ece3;
+        border-radius: 11px;
+        background: linear-gradient(145deg, #f0f6f1, #e6f0e8);
+        color: var(--accent);
 
         svg {
-            width: 22px;
-            height: 22px;
+            width: 23px;
+            height: 23px;
         }
     }
 
@@ -1216,16 +1573,16 @@ watch(selectedContragent, resetFilters);
         min-width: 0;
 
         span {
-            color: #9aa59d;
-            font-size: 9px;
-            font-weight: 700;
-            letter-spacing: 0.8px;
+            color: #91a096;
+            font-size: 10px;
+            font-weight: 750;
+            letter-spacing: .9px;
         }
 
         strong {
             overflow: hidden;
-            color: #344139;
-            font-size: 13px;
+            color: #344238;
+            font-size: 14px;
             font-weight: 700;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -1234,28 +1591,28 @@ watch(selectedContragent, resetFilters);
 
     &__meta {
         display: flex;
-        gap: 28px;
+        gap: 30px;
         min-width: 0;
-        padding-left: 25px;
-        border-left: 1px solid #edf0ed;
+        padding-left: 26px;
+        border-left: 1px solid #edf1ed;
     }
 
     &__meta-item {
         display: flex;
         flex-direction: column;
-        gap: 5px;
+        gap: 6px;
         min-width: 0;
 
         span {
-            color: #9aa59d;
-            font-size: 10px;
+            color: #929e95;
+            font-size: 11px;
         }
 
         strong {
             overflow: hidden;
-            color: #58645c;
-            font-size: 11px;
-            font-weight: 600;
+            color: #526057;
+            font-size: 12px;
+            font-weight: 650;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
@@ -1265,35 +1622,35 @@ watch(selectedContragent, resetFilters);
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 3px;
-        min-width: 80px;
-        padding-left: 20px;
-        border-left: 1px solid #edf0ed;
+        gap: 4px;
+        min-width: 85px;
+        padding-left: 21px;
+        border-left: 1px solid #edf1ed;
 
         strong {
             color: var(--accent);
-            font-size: 23px;
+            font-size: 25px;
             font-weight: 750;
             line-height: 1;
         }
 
         span {
-            color: #99a49c;
-            font-size: 10px;
+            color: #929e95;
+            font-size: 11px;
         }
     }
 }
 
-.section-heading,
-.result-group__heading {
-    padding: 0 10px 5px 10px;
-}
-
-
 .content-section {
     display: flex;
     flex-direction: column;
-    gap: 17px;
+    gap: 18px;
+    animation: slide-up .4s ease both;
+}
+
+.section-heading,
+.result-group__heading {
+    padding: 0 5px 5px;
 }
 
 .section-heading {
@@ -1303,62 +1660,63 @@ watch(selectedContragent, resetFilters);
     gap: 16px;
 
     &__eyebrow {
-        color: #93a398;
-        font-size: 9px;
+        color: #82988a;
+        font-size: 10px;
         font-weight: 750;
-        letter-spacing: 1.3px;
+        letter-spacing: 1.5px;
     }
 
     h2 {
-        margin: 5px 0 4px;
-        color: #303c34;
-        font-size: 18px;
-        font-weight: 700;
-        letter-spacing: -0.3px;
+        margin: 6px 0 5px;
+        color: #2e3c33;
+        font-size: 20px;
+        font-weight: 750;
+        letter-spacing: -.5px;
     }
 
     p {
         margin: 0;
-        color: #99a39c;
-        font-size: 11px;
+        color: #8c9990;
+        font-size: 12px;
     }
 }
 
 .text-button {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 8px 11px;
-    border: 1px solid #e5ece6;
-    border-radius: 7px;
+    gap: 8px;
+    padding: 9px 13px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
     background: #fff;
     color: #718578;
     font-family: inherit;
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 650;
     cursor: pointer;
-    transition: all 0.16s ease;
+    transition: color .2s ease, border-color .2s ease, background .2s ease;
 
     &:hover {
-        border-color: #c9d9cd;
-        background: #f4f8f5;
+        border-color: #c5d8c9;
+        background: #f3f8f4;
         color: var(--accent-dark);
     }
 
     svg {
-        width: 15px;
-        height: 15px;
+        width: 16px;
+        height: 16px;
     }
 }
 
 .filters-panel {
     display: flex;
     flex-direction: column;
-    gap: 13px;
-    padding: 14px 17px;
-    border: 1px solid #e8eee9;
-    border-radius: 9px;
+    gap: 14px;
+    padding: 17px 19px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
     background: #fff;
+    box-shadow: 0 2px 8px rgb(35 55 41 / 2%);
 
     &__heading {
         display: flex;
@@ -1369,91 +1727,94 @@ watch(selectedContragent, resetFilters);
     &__title {
         display: flex;
         align-items: center;
-        gap: 7px;
-        color: #66746a;
-        font-size: 11px;
-        font-weight: 700;
+        gap: 8px;
+        color: #526358;
+        font-size: 12px;
+        font-weight: 750;
 
         svg {
-            width: 17px;
-            height: 17px;
-            color: #8ba394;
+            width: 18px;
+            height: 18px;
+            color: #789681;
         }
     }
 }
 
-.filters-reset {
-    padding: 3px 0;
+.filters-reset,
+.matched-clients__reset {
+    padding: 4px 0;
     border: 0;
     background: transparent;
-    color: #6d9478;
+    color: #638d6e;
     font-family: inherit;
-    font-size: 10px;
-    font-weight: 600;
+    font-size: 11px;
+    font-weight: 650;
     cursor: pointer;
 
     &:hover {
-        color: #416d4e;
+        color: #315b43;
     }
 }
 
 .filter-group {
     display: flex;
     align-items: flex-start;
-    gap: 15px;
+    gap: 17px;
 }
 
 .filter-label {
-    flex: 0 0 95px;
-    padding-top: 7px;
-    color: #929e95;
-    font-size: 10px;
-    font-weight: 600;
+    flex: 0 0 105px;
+    padding-top: 8px;
+    color: #87958b;
+    font-size: 11px;
+    font-weight: 650;
 }
 
 .filter-options {
     display: flex;
     flex: 1;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 7px;
 }
 
 .filter-option {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    min-height: 29px;
-    padding: 4px 9px;
-    border: 1px solid #e9eeea;
-    border-radius: 6px;
+    gap: 8px;
+    min-height: 32px;
+    padding: 5px 10px;
+    border: 1px solid #e5ebe6;
+    border-radius: 7px;
     background: #fff;
-    color: #69766d;
+    color: #5e6d63;
     font-family: inherit;
-    font-size: 10px;
-    font-weight: 550;
+    font-size: 11px;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: border-color .18s ease, background .18s ease, color .18s ease;
 
     > span {
-        min-width: 17px;
-        padding: 2px 4px;
+        min-width: 19px;
+        padding: 2px 5px;
         border-radius: 4px;
-        background: #f1f4f1;
-        color: #8b978e;
-        font-size: 9px;
+        background: #f0f4f0;
+        color: #849288;
+        font-size: 10px;
         text-align: center;
+        font-variant-numeric: tabular-nums;
     }
 
     &:hover {
-        border-color: #bfd2c4;
-        background: #f8faf8;
+        border-color: #b9d0be;
+        background: #f6faf6;
         color: var(--accent-dark);
     }
 
     &--active {
-        border-color: #6d9478;
-        background: #6d9478;
+        border-color: #527d60;
+        background: #527d60;
         color: #fff;
+        box-shadow: 0 2px 5px rgb(71 118 92 / 17%);
 
         > span {
             background: rgb(255 255 255 / 18%);
@@ -1461,32 +1822,50 @@ watch(selectedContragent, resetFilters);
         }
 
         &:hover {
-            border-color: #527d60;
-            background: #527d60;
+            border-color: #3d694b;
+            background: #3d694b;
             color: #fff;
         }
     }
+}
+
+.catalog-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 18px 0 14px;
+    margin: -35px 0 -2px;
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+    isolation: isolate;
 }
 
 .demands-list {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid #e8ede9;
-    border-radius: 10px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
     background: #fff;
+    box-shadow: 0 3px 12px rgb(35 55 41 / 3%);
 }
 
 .demand-item {
     display: flex;
     flex-direction: column;
-    gap: 0;
     min-width: 0;
-    padding: 0 15px;
-    margin: 10px 0;
+    padding: 0 17px;
+    margin: 0;
 
     &:not(:last-child) {
-        border-bottom: 1px solid #edf0ed;
+        border-bottom: 1px solid #edf1ed;
+    }
+
+    &:hover {
+        background: #fbfdfb;
     }
 
     :deep(.demand-row) {
@@ -1496,232 +1875,20 @@ watch(selectedContragent, resetFilters);
 
 .search-results {
     margin-top: 3px;
-}
+    animation: none;
 
-.result-stats {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 13px;
-
-    span {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        color: #7d8981;
-        font-size: 10px;
-        font-weight: 600;
+    &__sticky {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        padding: 18px 0 14px;
+        margin: -18px 0 -2px;
+        border-bottom: 1px solid #e1e9e2;
+        background: #f3f6f3;
     }
 
-    i {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-    }
-
-    &__exact i {
-        background: #6d9c78;
-    }
-
-    &__similar i {
-        background: #7297b9;
-    }
-}
-
-.result-group {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-
-    &__heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-
-        h3 {
-            margin: 0;
-            color: #47544b;
-            font-size: 13px;
-            font-weight: 700;
-        }
-
-        span {
-            display: block;
-            margin-top: 3px;
-            color: #9ba59e;
-            font-size: 10px;
-        }
-    }
-}
-
-.client-results {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: 1px solid #e8ede9;
-    border-radius: 9px;
-    background: #fff;
-}
-
-.client-result {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    min-height: 51px;
-    padding: 8px 14px;
-    border: 0;
-    background: #fff;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s ease;
-
-    &:not(:last-child) {
-        border-bottom: 1px solid #eff2ef;
-    }
-
-    &:hover {
-        background: #f7faf7;
-    }
-
-    &__avatar {
-        display: grid;
-        flex: 0 0 31px;
-        place-items: center;
-        width: 31px;
-        height: 31px;
-        border-radius: 8px;
-        background: #eff5f0;
-        color: #78927e;
-
-        svg {
-            width: 18px;
-            height: 18px;
-        }
-    }
-
-    &__name {
-        flex: 1;
-        min-width: 0;
-        color: #46534a;
-        font-size: 11px;
-        font-weight: 600;
-        overflow-wrap: anywhere;
-    }
-
-    &__arrow {
-        width: 16px;
-        height: 16px;
-        color: #a3afa5;
-        transition:
-            color 0.15s ease,
-            transform 0.15s ease;
-    }
-
-    &:hover &__arrow {
-        color: var(--accent);
-        transform: translateX(3px);
-    }
-}
-
-.empty-state {
-    display: flex;
-    justify-content: center;
-    padding: 45px 20px;
-    border: 1px dashed #e2e9e3;
-    border-radius: 10px;
-    background: #fbfcfb;
-}
-
-.welcome-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-height: 310px;
-    padding: 35px 20px;
-    text-align: center;
-
-    &__visual {
-        position: relative;
-        display: grid;
-        place-items: center;
-        width: 90px;
-        height: 90px;
-        margin-bottom: 19px;
-        color: #6d9278;
-
-        svg {
-            position: relative;
-            z-index: 1;
-            width: 52px;
-            height: 52px;
-        }
-    }
-
-    &__circle {
-        position: absolute;
-        border: 1px solid #e1ebe3;
-        border-radius: 50%;
-
-        &--outer {
-            inset: 0;
-            background: #f1f6f2;
-        }
-
-        &--inner {
-            inset: 10px;
-            border-color: #dce8df;
-            background: #e9f1eb;
-        }
-    }
-
-    h2 {
-        margin: 0;
-        color: #435147;
-        font-size: 17px;
-        font-weight: 700;
-    }
-
-    > p {
-        max-width: 390px;
-        margin: 8px 0 19px;
-        color: #929e95;
-        font-size: 11px;
-        line-height: 1.7;
-    }
-
-    &__tips {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-wrap: wrap;
-        gap: 16px;
-
-        span {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            color: #859188;
-            font-size: 10px;
-        }
-    }
-
-    &__dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-
-        &--blue {
-            background: #7297b9;
-        }
-
-        &--green {
-            background: #6d9c78;
-        }
-
-        &--orange {
-            background: #c59b67;
-        }
+    .section-heading {
+        animation: none;
     }
 }
 
@@ -1730,45 +1897,564 @@ watch(selectedContragent, resetFilters);
     align-items: center;
     flex-wrap: wrap;
     justify-content: flex-end;
+    gap: 15px;
+}
+
+.result-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 14px;
+
+    span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: #6f7d73;
+        font-size: 11px;
+        font-weight: 650;
+    }
+
+    i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+    }
+
+    &__exact i {
+        background: #65a477;
+        box-shadow: 0 0 0 3px rgb(101 164 119 / 12%);
+    }
+
+    &__similar i {
+        background: #7297b9;
+        box-shadow: 0 0 0 3px rgb(114 151 185 / 12%);
+    }
+}
+
+.result-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    animation: slide-up .35s ease both;
+
+    &__heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+
+        h3 {
+            margin: 0;
+            color: #3e4e43;
+            font-size: 14px;
+            font-weight: 750;
+        }
+
+        span {
+            display: block;
+            margin-top: 4px;
+            color: #929e95;
+            font-size: 11px;
+        }
+    }
+}
+
+.client-results {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(35 55 41 / 2%);
+}
+
+.client-result {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 55px;
+    padding: 9px 15px;
+    border: 0;
+    background: #fff;
+    text-align: left;
+    cursor: pointer;
+    transition: background .2s ease;
+
+    &:not(:last-child) {
+        border-bottom: 1px solid #edf1ed;
+    }
+
+    &:hover {
+        background: #f6faf6;
+    }
+
+    &__avatar {
+        display: grid;
+        flex: 0 0 34px;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border: 1px solid #e6eee7;
+        border-radius: 9px;
+        background: #f0f6f1;
+        color: #6e9076;
+
+        svg {
+            width: 19px;
+            height: 19px;
+        }
+    }
+
+    &__name {
+        flex: 1;
+        min-width: 0;
+        color: #3d4c42;
+        font-size: 13px;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+    }
+
+    &__arrow {
+        width: 17px;
+        height: 17px;
+        color: #a2afa5;
+        transition: color .2s ease;
+    }
+
+    &:hover &__arrow {
+        color: var(--accent);
+    }
+}
+
+// Новый блок переключателей
+
+.matched-clients {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 19px 21px;
+    border: 1px solid #e3eae4;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(35 55 41 / 3%), 0 8px 20px rgb(35 55 41 / 2%);
+    animation: slide-up .3s ease both;
+
+    &__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 13px;
+        border-bottom: 1px solid #edf1ed;
+
+        h3 {
+            margin: 0;
+            color: #35463a;
+            font-size: 14px;
+            font-weight: 750;
+        }
+
+        > div > span {
+            display: block;
+            margin-top: 4px;
+            color: #929e95;
+            font-size: 11px;
+        }
+    }
+
+    &__copy-all {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        gap: 7px;
+        min-height: 35px;
+        padding: 8px 13px;
+        border: 1px solid #d2e3d5;
+        border-radius: 7px;
+        background: #edf5ef;
+        color: #52775b;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background .2s ease, border-color .2s ease, color .2s ease;
+
+        svg {
+            width: 15px;
+            height: 15px;
+        }
+
+        &:hover {
+            border-color: #a9c5af;
+            background: #e4f0e6;
+            color: #315b43;
+        }
+    }
+
+    &__filters {
+        display: flex;
+        justify-content: space-between;
+        gap: 15px;
+    }
+
+    &__filter {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    &__filter-label {
+        color: #849188;
+        font-size: 10px;
+        font-weight: 750;
+        letter-spacing: .8px;
+        text-transform: uppercase;
+    }
+
+    &__reset {
+        align-self: flex-start;
+        margin-top: -5px;
+    }
+
+    &__summary {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        min-height: 53px;
+        padding: 10px 14px;
+        border: 1px solid #e7eee8;
+        border-radius: 8px;
+        background: #f8faf8;
+    }
+
+    &__summary-item {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+
+        strong {
+            color: #3f6d4d;
+            font-size: 19px;
+            font-weight: 750;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+        }
+
+        span {
+            color: #77857b;
+            font-size: 11px;
+        }
+    }
+
+    &__summary-divider {
+        width: 1px;
+        height: 22px;
+        background: #dfe8e1;
+    }
+
+    &__summary-context {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin-left: auto;
+        color: #849188;
+        font-size: 10px;
+
+        span {
+            color: #bdc8bf;
+        }
+    }
+
+    &__names {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0 22px;
+        padding: 2px 4px;
+    }
+
+    &__name {
+        display: block;
+        min-width: 0;
+        padding: 9px 3px;
+        border-bottom: 1px solid #edf1ed;
+        color: #526157;
+        font-size: 12px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+        transition: color .15s ease;
+
+        &:hover {
+            color: var(--accent-dark);
+        }
+    }
+
+    &__empty-state {
+        display: flex;
+        justify-content: center;
+        padding: 20px;
+        border: 1px dashed #e2eae3;
+        border-radius: 8px;
+        background: #fafcfa;
+
+        :deep(.n-empty__description) {
+            color: #89968d;
+            font-size: 12px;
+        }
+    }
+}
+
+.radio-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+
+    &--branches {
+        .radio-option {
+            max-width: 260px;
+        }
+    }
+}
+
+.radio-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 35px;
+    padding: 7px 11px;
+    border: 1px solid #e3eae4;
+    border-radius: 7px;
+    background: #fff;
+    color: #627067;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+
+    &:hover {
+        border-color: #b9d0be;
+        background: #f7faf7;
+        color: #42684c;
+    }
+
+    &--active {
+        border-color: #527d60;
+        background: #edf5ef;
+        color: #315b43;
+        box-shadow: inset 0 0 0 1px rgb(82 125 96 / 12%);
+
+        .radio-option__count {
+            background: #dceade;
+            color: #3d6c49;
+        }
+    }
+
+    &__count {
+        display: inline-grid;
+        place-items: center;
+        min-width: 21px;
+        height: 20px;
+        padding: 0 5px;
+        border-radius: 5px;
+        background: #f0f4f0;
+        color: #849288;
+        font-size: 10px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    &:focus-visible {
+        outline: 3px solid rgb(71 118 92 / 18%);
+        outline-offset: 2px;
+    }
+}
+
+.empty-state {
+    display: flex;
+    justify-content: center;
+    padding: 48px 20px;
+    border: 1px dashed #dce6de;
+    border-radius: 11px;
+    background: radial-gradient(ellipse at center, #fff, #f8faf8 75%);
+
+    :deep(.n-empty__description) {
+        color: #89968d;
+        font-size: 13px;
+    }
+
+    :deep(.n-empty__icon) {
+        color: #a5b8a9;
+    }
+}
+
+.welcome-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 340px;
+    padding: 40px 20px;
+    text-align: center;
+    animation: slide-up .5s ease both;
+
+    &__visual {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 104px;
+        height: 104px;
+        margin-bottom: 22px;
+        color: #5f896a;
+
+        svg {
+            position: relative;
+            z-index: 1;
+            width: 53px;
+            height: 53px;
+            animation: visual-float 4s ease-in-out infinite;
+        }
+    }
+
+    &__circle {
+        position: absolute;
+        border: 1px solid #dce9df;
+        border-radius: 50%;
+
+        &--outer {
+            inset: 0;
+            background: radial-gradient(circle, #edf5ef, #e7f0e9);
+            box-shadow: 0 7px 25px rgb(71 118 92 / 7%);
+            animation: circle-pulse 4s ease-in-out infinite;
+        }
+
+        &--inner {
+            inset: 11px;
+            border-color: #d7e5da;
+            background: rgb(255 255 255 / 48%);
+        }
+    }
+
+    h2 {
+        margin: 0;
+        color: #35473a;
+        font-size: 21px;
+        font-weight: 750;
+        letter-spacing: -.5px;
+    }
+
+    > p {
+        max-width: 410px;
+        margin: 10px 0 23px;
+        color: #849188;
+        font-size: 13px;
+        line-height: 1.7;
+    }
+
+    &__tips {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 17px;
+
+        span {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            color: #77877b;
+            font-size: 11px;
+            font-weight: 550;
+        }
+    }
+
+    &__dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+
+        &--blue {
+            background: #7297b9;
+            box-shadow: 0 0 0 3px rgb(114 151 185 / 12%);
+        }
+
+        &--green {
+            background: #6d9c78;
+            box-shadow: 0 0 0 3px rgb(109 156 120 / 12%);
+        }
+
+        &--orange {
+            background: #c59b67;
+            box-shadow: 0 0 0 3px rgb(197 155 103 / 12%);
+        }
+    }
 }
 
 .export-button {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    min-height: 34px;
-    padding: 7px 12px;
-    border: 1px solid #dce8df;
-    border-radius: 7px;
+    gap: 8px;
+    min-height: 37px;
+    padding: 8px 14px;
+    border: 1px solid #d7e5da;
+    border-radius: 8px;
     background: #fff;
-    color: #527d68;
+    color: #47765c;
     font-family: inherit;
-    font-size: 11px;
-    font-weight: 650;
+    font-size: 12px;
+    font-weight: 700;
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
+    transition: background .2s ease, border-color .2s ease, box-shadow .2s ease;
 
     &:hover {
-        background: #edf4ef;
-        border-color: #b9d0bf;
+        border-color: #a9c5af;
+        background: #edf5ef;
+        box-shadow: 0 3px 10px rgb(71 118 92 / 9%);
     }
 
     svg {
-        width: 16px;
-        height: 16px;
+        width: 17px;
+        height: 17px;
     }
 }
 
-@media (max-width: 900px) {
+@keyframes slide-up {
+    from {
+        opacity: 0;
+        transform: translateY(9px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes visual-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+}
+
+@keyframes circle-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.045); }
+}
+
+@media (max-width: 1100px) {
     .client-overview {
         grid-template-columns: minmax(0, 1fr) auto;
+        gap: 18px;
 
         &__meta {
             grid-column: 1 / -1;
             grid-row: 2;
-            padding: 13px 0 0;
-            border-top: 1px solid #edf0ed;
+            padding: 14px 0 0;
+            border-top: 1px solid #edf1ed;
             border-left: 0;
         }
 
@@ -1779,46 +2465,124 @@ watch(selectedContragent, resetFilters);
     }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 800px) {
     .client-demands-page {
-        padding: 18px 13px;
+        padding: 20px;
     }
 
     .page-header {
-        padding: 20px 17px;
+        padding: 23px 22px;
 
         &__top {
+            margin-bottom: 20px;
+        }
+    }
+
+    .search-results__actions {
+        justify-content: flex-start;
+    }
+
+    .filter-group {
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .filter-label {
+        flex-basis: auto;
+        padding-top: 0;
+    }
+}
+
+@media (max-width: 700px) {
+    .matched-clients__names {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .client-demands-page {
+        padding: 14px 11px;
+    }
+
+    .page-header {
+        padding: 20px 16px;
+        margin-bottom: 20px;
+        border-radius: 12px;
+
+        &__top {
+            align-items: flex-start;
+            gap: 10px;
             margin-bottom: 19px;
         }
 
         &__counter {
-            padding-left: 15px;
+            padding-left: 13px;
         }
 
         &__counter-value {
-            font-size: 21px;
+            font-size: 24px;
+        }
+
+        &__counter-label {
+            max-width: 75px;
+            font-size: 10px;
+            text-align: right;
         }
     }
 
     .page-heading {
         h1 {
-            font-size: 20px;
+            font-size: 21px;
         }
 
         p {
-            max-width: 230px;
+            max-width: 240px;
+            font-size: 12px;
             line-height: 1.5;
         }
     }
 
+    .search-field {
+        min-height: 50px;
+
+        :deep(.n-input__input-el) {
+            height: 48px;
+            font-size: 12px;
+        }
+
+        :deep(.n-input-wrapper) {
+            padding-left: 43px;
+            padding-right: 90px;
+        }
+
+        &__icon {
+            left: 13px;
+            width: 19px;
+            height: 19px;
+        }
+
+        &__clear {
+            right: 43px;
+            width: 26px;
+            height: 26px;
+        }
+
+        &__shortcut {
+            right: 10px;
+            font-size: 8px;
+        }
+    }
+
     .search-area__hint {
-        gap: 6px;
-        font-size: 9px;
+        gap: 7px;
+        font-size: 10px;
+        line-height: 1.5;
     }
 
     .client-overview {
         gap: 14px;
         padding: 15px;
+        margin-bottom: 22px;
 
         &__meta {
             flex-direction: column;
@@ -1829,55 +2593,167 @@ watch(selectedContragent, resetFilters);
             min-width: 65px;
             padding-left: 12px;
         }
-    }
 
-    .filter-group {
-        flex-direction: column;
-        gap: 7px;
-    }
-
-    .filter-label {
-        flex-basis: auto;
-        padding-top: 0;
+        &__name strong {
+            font-size: 12px;
+        }
     }
 
     .section-heading {
         align-items: flex-start;
+
+        h2 {
+            font-size: 18px;
+        }
     }
 
-    .result-stats {
+    .catalog-sticky {
+        gap: 13px;
+        padding: 13px 0 12px;
+        margin-top: -13px;
+    }
+
+    .filters-panel {
+        padding: 14px;
+    }
+
+    .filter-group {
         gap: 8px;
+    }
+
+    .filter-options {
+        gap: 6px;
+    }
+
+    .filter-option {
+        min-height: 30px;
+        padding: 4px 8px;
+        font-size: 10px;
     }
 
     .demand-item {
         padding: 0 10px;
     }
 
+    .search-results__sticky {
+        padding: 13px 0 12px;
+        margin-top: -13px;
+    }
+
+    .search-results__actions {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 11px;
+    }
+
+    .result-stats {
+        gap: 9px;
+
+        span {
+            font-size: 10px;
+        }
+    }
+
+    .matched-clients {
+        padding: 14px;
+
+        &__header {
+            align-items: flex-start;
+        }
+
+        &__copy-all {
+            min-height: 30px;
+            padding: 6px 9px;
+            font-size: 10px;
+        }
+
+        &__summary {
+            gap: 9px;
+        }
+
+        &__summary-context {
+            width: 100%;
+            margin-left: 0;
+        }
+    }
+
+    .radio-options {
+        gap: 6px;
+    }
+
+    .radio-option {
+        min-height: 32px;
+        padding: 6px 8px;
+        font-size: 10px;
+    }
+
     .welcome-state {
-        min-height: 280px;
+        min-height: 290px;
+        padding: 30px 12px;
 
         &__tips {
-            gap: 9px 13px;
+            gap: 11px 15px;
+        }
+
+        > p {
+            font-size: 12px;
         }
     }
 }
 
 @media (max-width: 420px) {
-    .page-header__counter-label {
-        max-width: 55px;
-        text-align: right;
+    .page-heading {
+        h1 {
+            font-size: 19px;
+        }
+
+        p {
+            max-width: 190px;
+        }
     }
 
     .section-heading {
         flex-direction: column;
+        gap: 10px;
+    }
+
+    .client-overview {
+        grid-template-columns: minmax(0, 1fr) auto;
+
+        &__meta-item strong {
+            max-width: 230px;
+        }
     }
 
     .result-stats {
-        width: 100%;
+        flex-direction: column;
+        align-items: flex-start;
     }
 
-    .client-overview__meta-item strong {
-        max-width: 250px;
+    .export-button {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .welcome-state__tips {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .matched-clients__header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
     }
 }
 </style>
