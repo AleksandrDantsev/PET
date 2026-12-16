@@ -13,6 +13,7 @@ import {
 import SettingsIcon from "../icons/SettingsIcon.vue";
 import LogoutIcon from "../icons/LogoutIcon.vue";
 import ArrowRightIcon from "../icons/ArrowRightIcon.vue";
+import SalesImportModal from "./SalesImportModal.vue";
 
 export interface NavigationItem {
     label: string;
@@ -44,7 +45,9 @@ const emit = defineEmits<{
 }>();
 
 const isExpanded = computed(() => props.modelValue);
+
 const showLogoutModal = ref(false);
+const showSettingsModal = ref(false);
 
 const toggleSidebar = () => {
     emit("update:modelValue", !isExpanded.value);
@@ -59,12 +62,17 @@ const navigate = (key: string) => {
     emit("navigate", key);
 };
 
+const openSettings = () => {
+    showSettingsModal.value = true;
+};
+
 const confirmLogout = () => {
     showLogoutModal.value = false;
     emit("logout");
 };
 
 const confirmDatabaseLogout = () => {
+    showLogoutModal.value = false;
     emit("database-logout");
 };
 </script>
@@ -188,7 +196,7 @@ const confirmDatabaseLogout = () => {
                     <template #trigger>
                         <button
                             class="navigation-item"
-                            @click="emit('settings')"
+                            @click="openSettings"
                         >
                             <span class="navigation-icon">
                                 <SettingsIcon />
@@ -202,6 +210,7 @@ const confirmDatabaseLogout = () => {
                             </span>
                         </button>
                     </template>
+
                     Настройки
                 </NTooltip>
             </div>
@@ -235,11 +244,16 @@ const confirmDatabaseLogout = () => {
                             <LogoutIcon />
                         </button>
                     </template>
+
                     Выйти
                 </NTooltip>
             </div>
         </footer>
     </aside>
+
+    <SalesImportModal
+        v-model:show="showSettingsModal"
+    />
 
     <NModal
         v-model:show="showLogoutModal"

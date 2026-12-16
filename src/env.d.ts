@@ -31,6 +31,10 @@ declare global {
                 created: boolean;
                 filePath: string;
             }>;
+
+            getSalesCache(): Promise<string | null>;
+
+            saveSalesCache(content: string): Promise<void>;
         };
     }
 }

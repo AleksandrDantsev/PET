@@ -1,3 +1,4 @@
+
 <script setup lang="ts">
 import { computed } from "vue";
 
@@ -26,27 +27,22 @@ const {
     BRANCH_DELIVERY,
 } = CONST_TITLES;
 
-const { copy } = useCopyToClipboard();
-
-const copyClientName = () => {
-    copy(props.demand[CONTRAGENT], "Контрагент скопирован");
-};
-
-const CLIENT_NOMENCLATURES_TITLE =
-    "Номенклатуры которые берет клиент (разделитель ; )";
-
 const props = withDefaults(
     defineProps<{
         demand: DataObject;
+        purchasedNomenclatures: string[];
         normalizedSearchQuery: string;
         matchType?: MatchType;
         showClient?: boolean;
     }>(),
     {
+        purchasedNomenclatures: () => [],
         matchType: null,
         showClient: false,
     },
 );
+
+const { copy } = useCopyToClipboard();
 
 function getString(value: unknown): string {
     return value == null ? "" : String(value);
@@ -55,6 +51,14 @@ function getString(value: unknown): string {
 function formatInfo(value: unknown): string {
     return getString(value).trim() || "Не указано";
 }
+
+const copyClientName = () => {
+    const clientName = getString(props.demand[CONTRAGENT]);
+
+    if (clientName.trim()) {
+        copy(clientName, "Контрагент скопирован");
+    }
+};
 
 const clientName = computed(() =>
     formatInfo(props.demand[CONTRAGENT]),
@@ -119,16 +123,11 @@ function isWhiteColor(color: string): boolean {
     ].includes(normalized);
 }
 
-const purchasedNomenclatures = computed(() => {
-    const value = props.demand[CLIENT_NOMENCLATURES_TITLE];
-
-    if (value == null || value === "") return [];
-
-    return getString(value)
-        .split(";")
+const purchasedNomenclatures = computed(() =>
+    props.purchasedNomenclatures
         .map(item => item.trim())
-        .filter(Boolean);
-});
+        .filter(Boolean),
+);
 
 const matchLabel = computed(() => {
     if (props.matchType === "exact") {
@@ -156,6 +155,7 @@ const matchLabel = computed(() => {
 
         <div v-if="showClient" class="demand-card__client">
             <span class="demand-card__eyebrow">КЛИЕНТ</span>
+
             <strong
                 class="demand-card__client-name"
                 @click="copyClientName"
@@ -175,6 +175,7 @@ const matchLabel = computed(() => {
                         {{ productType }}
                     </strong>
                 </div>
+
                 <div
                     v-if="colors.length"
                     class="demand-card__colors"
@@ -399,17 +400,18 @@ const matchLabel = computed(() => {
     }
 
     &__client-name {
-    cursor: pointer;
-    transition: opacity 0.15s ease;
-    user-select: none;
-    &:hover {
-        opacity: 0.7;
-    }
+        cursor: pointer;
+        transition: opacity 0.15s ease;
+        user-select: none;
 
-    &:active {
-        opacity: 0.5;
+        &:hover {
+            opacity: 0.7;
+        }
+
+        &:active {
+            opacity: 0.5;
+        }
     }
-}
 
     &__field {
         display: flex;

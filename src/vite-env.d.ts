@@ -6,6 +6,7 @@ import type { IGoogleTableData } from "./types/TableSheetData";
 declare global {
     interface Window {
         electronAPI: {
+            // Google Sheets
             getSheet(range: string): Promise<IGoogleTableData>;
 
             getSheetValuesById(
@@ -21,12 +22,18 @@ declare global {
                 spreadsheetId?: string,
             ): Promise<IGoogleTableData>;
 
+            // Backup
             hasDailyBackup(): Promise<boolean>;
 
             saveDailyBackup(content: string): Promise<{
                 created: boolean;
                 filePath: string;
             }>;
+
+            // Sales Cache
+            getSalesCache(): Promise<string | null>;
+
+            saveSalesCache(content: string): Promise<void>;
         };
     }
 }

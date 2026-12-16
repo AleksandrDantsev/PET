@@ -10,4 +10,6 @@ electron_1.contextBridge.exposeInMainWorld("electronAPI", {
     // Backup
     hasDailyBackup: () => electron_1.ipcRenderer.invoke("backup:has-daily"),
     saveDailyBackup: (content) => electron_1.ipcRenderer.invoke("backup:save-daily", content),
+    getSalesCache: () => electron_1.ipcRenderer.invoke("sales-cache:get"),
+    saveSalesCache: (content) => electron_1.ipcRenderer.invoke("sales-cache:save", content),
 });

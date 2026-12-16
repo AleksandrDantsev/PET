@@ -265,7 +265,7 @@ export const useResultTableColumns = (
         {
             title: "№",
             key: "index",
-            width: 18,
+            width: 22,
             align: "center",
             render: (_row, index) =>
                 (currentPage.value - 1) * paginationLength + index + 1,

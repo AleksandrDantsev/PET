@@ -84,6 +84,58 @@ ipcMain.handle("backup:save-daily", async (_event, content) => {
     }
 });
 // -----------------------------------------------------------------------------
+// Sales Cache
+// -----------------------------------------------------------------------------
+function getSalesCachePath() {
+    return path.join(app.getPath("userData"), "sales-cache", "sales.json");
+}
+ipcMain.handle("sales-cache:get", async () => {
+    const filePath = getSalesCachePath();
+    try {
+        return await fs.readFile(filePath, "utf8");
+    }
+    catch (error) {
+        if (typeof error === "object" &&
+            error !== null &&
+            "code" in error &&
+            error.code === "ENOENT") {
+            return null;
+        }
+        throw error;
+    }
+});
+ipcMain.handle("sales-cache:save", async (_event, content) => {
+    if (typeof content !== "string") {
+        throw new Error("Некорректные данные кэша продаж.");
+    }
+    const parsed = JSON.parse(content);
+    if (!Array.isArray(parsed) ||
+        !parsed.every(item => typeof item === "object" &&
+            item !== null &&
+            typeof item.date === "string" &&
+            typeof item.document === "string" &&
+            typeof item.counterparty === "string" &&
+            typeof item.totalAmount === "number" &&
+            typeof item.totalQuantity === "number" &&
+            Array.isArray(item.items))) {
+        throw new Error("Некорректная структура данных продаж.");
+    }
+    const filePath = getSalesCachePath();
+    const directory = path.dirname(filePath);
+    const temporaryPath = `${filePath}.tmp`;
+    await fs.mkdir(directory, {
+        recursive: true,
+    });
+    try {
+        await fs.writeFile(temporaryPath, content, "utf8");
+        await fs.rename(temporaryPath, filePath);
+    }
+    catch (error) {
+        await fs.rm(temporaryPath, { force: true });
+        throw error;
+    }
+});
+// -----------------------------------------------------------------------------
 // Google Credentials
 // -----------------------------------------------------------------------------
 function getCredentialsPath() {

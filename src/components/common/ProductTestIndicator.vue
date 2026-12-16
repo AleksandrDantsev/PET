@@ -90,8 +90,8 @@ const formatDate = (timestamp: number): string =>
 const getDepartmentLabel = (
     department: TestRecord["department"],
 ): string => {
-    if (department === "sales") return "Продажи";
-    if (department === "procurement") return "Закупки";
+    if (department === "sales") return "Отдел продаж";
+    if (department === "procurement") return "Отдел закупки";
 
     return "Не указан";
 };

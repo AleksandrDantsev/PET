@@ -1,10 +1,22 @@
 <script setup lang="ts">
+import { onMounted } from "vue";
 import { provideAccess } from "@/composables/useAcces";
 import { computed } from "vue";
 import { RouterView } from "vue-router";
 
 import { useAppAuthorization } from "@/composables/useAppAuthorization";
 import { useAppReload } from "@/composables/useAppReload";
+
+import {
+    getUniqueItemsByClient,
+    getItemSalesHistory,
+    getItemSalesByDate,
+    getItemSalesStat,
+    getClientItemSales,
+    getUniqueItems,
+    getSalesSummary,
+    getSalesPeriod,
+} from "@/utils/parse/sales/salesAnalytics";
 
 import {
     NConfigProvider,
@@ -15,12 +27,89 @@ import {
 } from "naive-ui";
 
 import { themeOverrides } from "@/theme/naiveTheme";
+import { parseSalesExcel } from "@/utils/parseSalesExcel";
+import { getLocalSalesData, syncSalesData } from "@/services/supabase/salesStorage";
 
 const { authorizedDepartment } = useAppAuthorization();
 
 provideAccess(
     computed(() => authorizedDepartment.value ?? "procurement"),
 );
+
+onMounted(async () => {
+    try {
+
+        // 1. Уникальные товары каждого клиента
+// const clients = getUniqueItemsByClient(result);
+
+// console.log("ТОВАРЫ КАЖДОГО КЛИЕНТА:");
+// console.dir(clients, { depth: null });
+
+// // 2. Все уникальные товары
+// const uniqueItems = getUniqueItems(result);
+
+// console.log("УНИКАЛЬНЫЕ ТОВАРЫ:");
+// console.table(uniqueItems);
+
+// // 3. История продаж конкретного товара
+// const itemHistory = getItemSalesHistory(
+//     result,
+//     "Ручка синяя РПБ-38 НР (767) ЕК",
+// );
+
+// console.log("ИСТОРИЯ ПРОДАЖ ТОВАРА:");
+// console.table(itemHistory);
+
+// // 4. Продажи товара по датам
+// const itemByDate = getItemSalesByDate(
+//     result,
+//     "Ручка синяя РПБ-38 НР (767) ЕК",
+// );
+
+// console.log("ПРОДАЖИ ПО ДАТАМ:");
+// console.dir(itemByDate, { depth: null });
+
+// // 5. Полная статистика товара
+// const itemStat = getItemSalesStat(
+//     result,
+//     "Ручка синяя РПБ-38 НР (767) ЕК",
+// );
+
+// console.log("СТАТИСТИКА ТОВАРА:");
+// console.dir(itemStat, { depth: null });
+
+// // 6. Продажи товара конкретному клиенту
+// const clientHistory = getClientItemSales(
+//     result,
+//     "!ИНВЕНТАРИЗАЦИЯ",
+//     "Ручка синяя РПБ-38 НР (767) ЕК",
+// );
+
+// console.log("ИСТОРИЯ ПРОДАЖ КЛИЕНТУ:");
+// console.table(clientHistory);
+
+// // 7. Общая статистика
+// const summary = getSalesSummary(result);
+
+// console.log("ОБЩАЯ СТАТИСТИКА:");
+// console.table(summary);
+
+// const period = getSalesPeriod(result);
+
+// console.log("Период продаж:", period);
+
+        const testCache = async () => {
+            const result = await syncSalesData();
+
+            console.log("Результат синхронизации:", result);
+        };
+
+        testCache();
+
+    } catch (error) {
+        console.error("Ошибка парсинга Excel:", error);
+    }
+});
 
 useAppReload();
 </script>

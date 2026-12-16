@@ -45,4 +45,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
         filePath: string;
     }> =>
         ipcRenderer.invoke("backup:save-daily", content),
+
+    getSalesCache: (): Promise<string | null> =>
+        ipcRenderer.invoke("sales-cache:get"),
+
+    saveSalesCache: (content: string): Promise<void> =>
+        ipcRenderer.invoke("sales-cache:save", content),
 });

@@ -1,13 +1,29 @@
+
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { NInput, NEmpty } from "naive-ui";
+
 import { useCopyToClipboard } from "@/composables/useCopyToClipboard";
 import { cutOverflowedText, normalizeForSorting } from "@/utils/normalize";
 import { exportSearchResults as exportToExcel } from "@/utils/exportSearchResults";
+
 import type {
     DataObject,
     IGoogleTableData,
 } from "@/types/TableSheetData";
+
+import type { SalesDocument } from "@/utils/parseSalesExcel";
+import type {
+    ClientSalesStat,
+    ClientItemStat,
+} from "@/utils/parse/sales/salesAnalytics";
+
+import { syncSalesData } from "@/services/supabase/salesStorage";
+
+import {
+    getUniqueItemsByClient,
+    getItemsMatchingDemand,
+} from "@/utils/parse/sales/salesAnalytics";
 
 import { dataToObjects } from "@/helpers/dataHandlers";
 import { check } from "@/helpers/checkInterchangeablePositions";
@@ -32,9 +48,6 @@ const {
 const ALL_TYPES = "Все";
 const ALL_BRANCHES = "Все филиалы";
 
-const CLIENT_NOMENCLATURES_TITLE =
-    "Номенклатуры которые берет клиент (разделитель ; )";
-
 type MatchType = "exact" | "interchangeable";
 type MatchFilter = "all" | MatchType;
 
@@ -57,6 +70,10 @@ const props = defineProps<{
 
 const { copy } = useCopyToClipboard();
 
+// -----------------------------------------------------------------------------
+// Поиск и фильтры
+// -----------------------------------------------------------------------------
+
 const searchQuery = ref("");
 const selectedContragent = ref<string | null>(null);
 
@@ -66,8 +83,97 @@ const selectedStandard = ref(ALL_TYPES);
 const selectedBranch = ref(ALL_BRANCHES);
 const selectedMatchFilter = ref<MatchFilter>("all");
 
+// -----------------------------------------------------------------------------
+// Продажи и уникальные закупаемые номенклатуры клиентов
+// -----------------------------------------------------------------------------
+
+const salesDocuments = ref<SalesDocument[]>([]);
+const clientSalesStats = ref<ClientSalesStat[]>([]);
+
+const isSalesLoading = ref(false);
+const salesLoadingError = ref<string | null>(null);
+
+/**
+ * Загружаем продажи через syncSalesData:
+ * 1. Получаем локальный кэш, если он существует.
+ * 2. Получаем актуальные данные из Supabase.
+ * 3. При каждом получении данных пересчитываем уникальные товары клиентов.
+ */
+async function loadSalesData(): Promise<void> {
+    isSalesLoading.value = true;
+    salesLoadingError.value = null;
+
+    try {
+        await syncSalesData(documents => {
+            salesDocuments.value = documents;
+
+            clientSalesStats.value =
+                getUniqueItemsByClient(documents);
+        });
+    } catch (error) {
+        salesLoadingError.value =
+            error instanceof Error
+                ? error.message
+                : "Не удалось загрузить продажи.";
+
+        console.error(
+            "Ошибка загрузки закупаемых номенклатур:",
+            error,
+        );
+    } finally {
+        isSalesLoading.value = false;
+    }
+}
+
+onMounted(loadSalesData);
+
+/**
+ * Индексируем статистику по нормализованному названию контрагента.
+ * Сохраняем полные объекты товаров, чтобы фильтровать их
+ * по параметрам конкретной потребности.
+ */
+const clientNomenclaturesMap = computed(() => {
+    const map = new Map<string, ClientItemStat[]>();
+
+    for (const client of clientSalesStats.value) {
+        const key = normalizeForSorting(client.counterparty);
+
+        if (!key) continue;
+
+        map.set(key, client.items);
+    }
+
+    return map;
+});
+
+/**
+ * Возвращает уникальные закупаемые номенклатуры клиента,
+ * соответствующие параметрам конкретной потребности.
+ */
+function getClientPurchasedNomenclatures(
+    demand: DataObject,
+): string[] {
+    const contragent = getString(demand[CONTRAGENT]).trim();
+
+    if (!contragent) return [];
+
+    const key = normalizeForSorting(contragent);
+    const clientItems = clientNomenclaturesMap.value.get(key);
+
+    if (!clientItems?.length) return [];
+
+    return getItemsMatchingDemand(clientItems, demand)
+        .map(item => item.name)
+        .sort(compareNames);
+}
+
+// -----------------------------------------------------------------------------
+// Данные потребностей
+// -----------------------------------------------------------------------------
+
 const demandObjects = computed<DataObject[]>(() => {
     if (!props.interchangeableData) return [];
+
     return dataToObjects(props.interchangeableData);
 });
 
@@ -117,17 +223,23 @@ function compareDemandsAlphabetically(
 
     for (const field of fields) {
         const result = compareText(a[field], b[field]);
+
         if (result !== 0) return result;
     }
 
     return 0;
 }
 
+// -----------------------------------------------------------------------------
+// Клиенты
+// -----------------------------------------------------------------------------
+
 const contragentNames = computed(() => {
     const names = new Set<string>();
 
     for (const demand of demandObjects.value) {
         const name = getString(demand[CONTRAGENT]).trim();
+
         if (name) names.add(name);
     }
 
@@ -138,37 +250,17 @@ function normalizeNomenclature(value: string): string {
     return ih.normalize(value);
 }
 
-function getClientNomenclatures(value: unknown): string[] {
-    if (value == null || value === "") return [];
-
-    return getString(value)
-        .split(";")
-        .map(item => item.trim())
-        .filter(Boolean);
-}
-
-function getClientNomenclaturesForDemand(
-    demand: DataObject,
-): string[] {
-    return getClientNomenclatures(
-        demand[CLIENT_NOMENCLATURES_TITLE],
-    );
-}
-
-function handleExport(): void {
-    exportToExcel(
-        searchResults.value,
-        searchQueryTrimmed.value,
-    );
-}
-
+/**
+ * Проверяем точное совпадение только среди товаров,
+ * которые соответствуют параметрам конкретной потребности.
+ */
 function isExactNomenclatureMatch(
     demand: DataObject,
     normalizedSearchNomenclature: string,
 ): boolean {
     if (!normalizedSearchNomenclature) return false;
 
-    return getClientNomenclaturesForDemand(demand).some(
+    return getClientPurchasedNomenclatures(demand).some(
         nomenclature =>
             normalizeNomenclature(nomenclature) ===
             normalizedSearchNomenclature,
@@ -191,6 +283,7 @@ function compareClientSearchResults(a: string, b: string): number {
 
 const matchingClientNames = computed(() => {
     const query = normalizedSearchQuery.value;
+
     if (!query) return [];
 
     return contragentNames.value
@@ -211,6 +304,7 @@ const clientMatches = computed(() => {
 
 const clientDemands = computed<DataObject[]>(() => {
     const contragent = selectedContragent.value;
+
     if (!contragent) return [];
 
     return demandObjects.value
@@ -225,6 +319,7 @@ const clientDemands = computed<DataObject[]>(() => {
 
 const clientInfo = computed(() => {
     const [firstDemand] = clientDemands.value;
+
     if (!firstDemand) return null;
 
     const {
@@ -236,6 +331,10 @@ const clientInfo = computed(() => {
     return { contragent, branch, manager };
 });
 
+// -----------------------------------------------------------------------------
+// Фильтры потребностей выбранного клиента
+// -----------------------------------------------------------------------------
+
 function getUniqueValues(
     demands: DataObject[],
     field: string,
@@ -245,6 +344,7 @@ function getUniqueValues(
 
     for (const demand of demands) {
         const value = getString(demand[field]).trim();
+
         if (value) values.add(value);
     }
 
@@ -272,6 +372,7 @@ function createFilterOptions(
 
     for (const demand of clientDemands.value) {
         const value = getString(demand[field]).trim();
+
         if (!value) continue;
 
         counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -315,6 +416,10 @@ const filteredDemands = computed(() => {
         return matchesType && matchesStandard;
     });
 });
+
+// -----------------------------------------------------------------------------
+// Поиск взаимозаменяемых позиций
+// -----------------------------------------------------------------------------
 
 function handleSearchKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape" && searchQuery.value) {
@@ -398,34 +503,27 @@ const searchResults = computed<DemandSearchResult[]>(() => {
 
     const results: DemandSearchResult[] = [];
 
+    if (!description) return results;
+
     demandObjects.value.forEach((demand, index) => {
+        // Сначала проверяем соответствие искомой номенклатуры
+        // критериям конкретной потребности.
+        if (!matchesInterchangeableDemand(demand, description)) {
+            return;
+        }
+
+        // Затем определяем, является ли совпадение точным.
         const isExactMatch = isExactNomenclatureMatch(
             demand,
             normalizedQuery,
         );
 
-        if (isExactMatch) {
-            results.push({
-                demand,
-                matchType: "exact",
-                score: 10000,
-                index,
-            });
-
-            return;
-        }
-
-        if (
-            !description ||
-            !matchesInterchangeableDemand(demand, description)
-        ) {
-            return;
-        }
-
         results.push({
             demand,
-            matchType: "interchangeable",
-            score: getInterchangeableScore(demand, description),
+            matchType: isExactMatch ? "exact" : "interchangeable",
+            score: isExactMatch
+                ? 10000
+                : getInterchangeableScore(demand, description),
             index,
         });
     });
@@ -444,7 +542,10 @@ const searchResults = computed<DemandSearchResult[]>(() => {
     });
 });
 
-// Филиалы, присутствующие именно в результатах поиска.
+// -----------------------------------------------------------------------------
+// Фильтры результатов общего поиска
+// -----------------------------------------------------------------------------
+
 const branchOptions = computed<FilterOption[]>(() => {
     const counts = new Map<string, number>();
 
@@ -472,7 +573,6 @@ const branchOptions = computed<FilterOption[]>(() => {
     ];
 });
 
-// Фильтрация результатов по филиалу.
 const branchFilteredResults = computed(() => {
     if (selectedBranch.value === ALL_BRANCHES) {
         return searchResults.value;
@@ -487,7 +587,6 @@ const branchFilteredResults = computed(() => {
     });
 });
 
-// Переключение типа совпадения.
 const displayedSearchResults = computed(() => {
     if (selectedMatchFilter.value === "all") {
         return branchFilteredResults.value;
@@ -498,7 +597,6 @@ const displayedSearchResults = computed(() => {
     );
 });
 
-// Счётчики для переключателей типа совпадения.
 const exactMatchesCount = computed(() =>
     branchFilteredResults.value.filter(
         result => result.matchType === "exact",
@@ -515,12 +613,16 @@ const allMatchesCount = computed(
     () => branchFilteredResults.value.length,
 );
 
-// Уникальные клиенты в текущей выборке.
+// -----------------------------------------------------------------------------
+// Список найденных клиентов
+// -----------------------------------------------------------------------------
+
 const displayedClientNames = computed(() => {
     const names = new Set<string>();
 
     for (const result of displayedSearchResults.value) {
         const name = getString(result.demand[CONTRAGENT]).trim();
+
         if (name) names.add(name);
     }
 
@@ -532,6 +634,7 @@ function copyClientNames(
     message: string,
 ): void {
     if (!names.length) return;
+
     copy(names.join("\n"), message);
 }
 
@@ -540,6 +643,17 @@ const hasSearchResults = computed(
         clientMatches.value.length > 0 ||
         searchResults.value.length > 0,
 );
+
+// -----------------------------------------------------------------------------
+// Действия
+// -----------------------------------------------------------------------------
+
+function handleExport(): void {
+    exportToExcel(
+        searchResults.value,
+        searchQueryTrimmed.value,
+    );
+}
 
 function clearSearch(): void {
     searchQuery.value = "";
@@ -837,6 +951,9 @@ watch(selectedContragent, resetFilters);
                             <ClientDemandCard
                                 :demand="demand"
                                 :normalized-search-query="normalizedSearchQuery"
+                                :purchased-nomenclatures="
+                                    getClientPurchasedNomenclatures(demand)
+                                "
                             />
                         </div>
                     </div>
@@ -1202,6 +1319,9 @@ watch(selectedContragent, resetFilters);
                                 :demand="result.demand"
                                 :match-type="result.matchType"
                                 :normalized-search-query="normalizedSearchQuery"
+                                :purchased-nomenclatures="
+                                    getClientPurchasedNomenclatures(result.demand)
+                                "
                                 show-client
                             />
                         </div>
