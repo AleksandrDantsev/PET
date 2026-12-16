@@ -15,7 +15,9 @@ import {
     type TestUpdate,
     type UserDataSnapshot,
 } from "@/services/supabase/userDataService";
+
 import type { Department } from "@/configs/permissions";
+import { useAppAuthorization } from "@/composables/useAppAuthorization";
 
 type RealtimePayload = {
     table: string;
@@ -32,10 +34,16 @@ const tests = ref<Record<string, TestRecord[]>>({});
 const isLoaded = ref(false);
 const isLoading = ref(false);
 
+const { authorizedDepartment } = useAppAuthorization();
+
 let initializationPromise: Promise<void> | null = null;
 let unsubscribe: (() => void) | null = null;
 
 const pendingEvents: RealtimePayload[] = [];
+
+function isDepartment(value: unknown): value is Department {
+    return value === "sales" || value === "procurement";
+}
 
 function removeTestFromState(id: string): void {
     const next = { ...tests.value };
@@ -91,6 +99,10 @@ function applyRealtimeTestEvent(
         typeof row.nomenclature_key !== "string" ||
         typeof row.tested_at !== "number" ||
         !Number.isFinite(row.tested_at) ||
+        typeof row.created_at !== "string" ||
+        !Number.isFinite(Date.parse(row.created_at)) ||
+        typeof row.updated_at !== "string" ||
+        !Number.isFinite(Date.parse(row.updated_at)) ||
         typeof row.comment !== "string" ||
         typeof row.is_suitable !== "boolean"
     ) {
@@ -100,9 +112,16 @@ function applyRealtimeTestEvent(
     const record: TestRecord = {
         id: row.id,
         testedAt: row.tested_at,
+        createdAt: Date.parse(row.created_at),
+        updatedAt: Date.parse(row.updated_at),
         comment: row.comment,
         isSuitable: row.is_suitable,
-        department: row.department === "sales" || row.department === "procurement" ? row.department : null,
+        department: isDepartment(row.department)
+            ? row.department
+            : null,
+        updatedByDepartment: isDepartment(row.updated_by_department)
+            ? row.updated_by_department
+            : null,
     };
 
     removeTestFromState(record.id);
@@ -366,11 +385,21 @@ async function updateTest(
     id: string,
     updates: TestUpdate,
 ): Promise<void> {
+    const department = authorizedDepartment.value;
+
+    if (!department) {
+        throw new Error("Не определён отдел пользователя");
+    }
+
     const matchingKey = Object.keys(tests.value).find(key =>
         tests.value[key]?.some(test => test.id === id),
     );
 
-    const record = await updateTestRequest(id, updates);
+    const record = await updateTestRequest(
+        id,
+        updates,
+        department,
+    );
 
     if (matchingKey) {
         upsertTestInState(matchingKey, record);

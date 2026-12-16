@@ -2,13 +2,15 @@
 import { supabase } from "@/services/supabase/client";
 import type { Department } from "@/configs/permissions";
 
-
 export type TestRecord = {
     id: string;
     testedAt: number;
+    createdAt: number;
+    updatedAt: number;
     comment: string;
     isSuitable: boolean;
     department: Department | null;
+    updatedByDepartment: Department | null;
 };
 
 export type TestUpdate = Partial<
@@ -44,21 +46,27 @@ type TestRow = {
     contragent_key: string;
     nomenclature_key: string;
     tested_at: number;
+    created_at: string;
+    updated_at: string;
     comment: string;
     is_suitable: boolean;
     department: Department | null;
+    updated_by_department: Department | null;
 };
 
 const TEST_SELECT_FIELDS =
-    "id, contragent_key, nomenclature_key, tested_at, comment, is_suitable, department";
+    "id, contragent_key, nomenclature_key, tested_at, created_at, updated_at, comment, is_suitable, department, updated_by_department";
 
 function mapTestRow(row: TestRow): TestRecord {
     return {
         id: row.id,
         testedAt: Number(row.tested_at),
+        createdAt: Date.parse(row.created_at),
+        updatedAt: Date.parse(row.updated_at),
         comment: row.comment,
         isSuitable: row.is_suitable,
         department: row.department,
+        updatedByDepartment: row.updated_by_department,
     };
 }
 
@@ -265,12 +273,16 @@ export async function createTest(
 export async function updateTest(
     id: string,
     updates: TestUpdate,
+    updatedByDepartment: Department,
 ): Promise<TestRecord> {
     const payload: {
         tested_at?: number;
         comment?: string;
         is_suitable?: boolean;
-    } = {};
+        updated_by_department: Department;
+    } = {
+        updated_by_department: updatedByDepartment,
+    };
 
     if (updates.testedAt !== undefined) {
         payload.tested_at = updates.testedAt;
