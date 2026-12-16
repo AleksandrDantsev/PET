@@ -87,41 +87,19 @@ const confirmDatabaseLogout = () => {
                 aria-label="Развернуть меню"
                 @click="toggleSidebar"
             >
-                <span class="brand-logo">
-                    <svg viewBox="0 0 24 24" fill="none">
-                        <path
-                            d="M4 7.5L12 3L20 7.5V16.5L12 21L4 16.5V7.5Z"
-                            stroke="currentColor"
-                            stroke-width="1.6"
-                            stroke-linejoin="round"
-                        />
-                        <path
-                            d="M4.5 7.5L12 12L19.5 7.5M12 12V20.5"
-                            stroke="currentColor"
-                            stroke-width="1.6"
-                            stroke-linejoin="round"
-                        />
-                    </svg>
-                </span>
+                <img
+                    class="brand-image"
+                    src="../../assets/images/rp_ng.jpg"
+                    alt="RP"
+                >
             </button>
 
             <div v-else class="brand">
-                <span class="brand-logo">
-                    <svg viewBox="0 0 24 24" fill="none">
-                        <path
-                            d="M4 7.5L12 3L20 7.5V16.5L12 21L4 16.5V7.5Z"
-                            stroke="currentColor"
-                            stroke-width="1.6"
-                            stroke-linejoin="round"
-                        />
-                        <path
-                            d="M4.5 7.5L12 12L19.5 7.5M12 12V20.5"
-                            stroke="currentColor"
-                            stroke-width="1.6"
-                            stroke-linejoin="round"
-                        />
-                    </svg>
-                </span>
+                <img
+                    class="brand-image"
+                    src="../../assets/images/rp_ng.jpg"
+                    alt="RP"
+                >
 
                 <div class="brand-info">
                     <span class="brand-title">WORKSPACE</span>
@@ -386,13 +364,11 @@ const confirmDatabaseLogout = () => {
     padding: 0;
     border: 0;
     background: transparent;
-
     color: var(--n-text-color-3);
     font-size: 11px;
     text-decoration: underline;
     text-decoration-color: currentColor;
     text-underline-offset: 3px;
-
     cursor: pointer;
     transition: color 0.18s ease;
 
@@ -467,12 +443,14 @@ const confirmDatabaseLogout = () => {
     height: 42px;
     min-width: 42px;
 
-    padding: 0;
+    padding: 5px;
     border: 0;
     border-radius: 9px;
 
     background: transparent;
     cursor: pointer;
+
+    transition: background 0.18s ease;
 
     &:hover {
         background: #f4f7fb;
@@ -486,24 +464,17 @@ const confirmDatabaseLogout = () => {
     min-width: 0;
 }
 
-.brand-logo {
-    display: flex;
+.brand-image {
+    display: block;
     flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
 
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
 
-    border-radius: 9px;
+    object-fit: contain;
+    object-position: center;
 
-    color: #426b9a;
-    background: #edf3fa;
-
-    svg {
-        width: 21px;
-        height: 21px;
-    }
+    border-radius: 5px;
 }
 
 .brand-info,
@@ -551,7 +522,6 @@ const confirmDatabaseLogout = () => {
 
 .navigation-caption {
     margin: 0 0 12px 9px;
-
     color: #9aa5b2;
     font-size: 10px;
     font-weight: 700;
