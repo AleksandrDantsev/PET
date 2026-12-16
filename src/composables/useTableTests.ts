@@ -11,8 +11,6 @@ import type {
     TestUpdate,
 } from "@/services/supabase/userDataService";
 
-import type { Department } from "@/configs/permissions";
-
 export type TestListRecord = TestRecord & {
     contragentKey: string;
     nomenclatureKey: string;
@@ -119,7 +117,7 @@ export const useTableTests = () => {
             input.testedAt,
             input.comment,
             input.isSuitable,
-            department as Department,
+            department,
         );
     };
 
