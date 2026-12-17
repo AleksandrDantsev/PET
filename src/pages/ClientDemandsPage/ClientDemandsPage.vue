@@ -12,7 +12,7 @@ import type {
     IGoogleTableData,
 } from "@/types/TableSheetData";
 
-import type { SalesDocument } from "@/utils/parseSalesExcel";
+import type { SalesDocument } from "@/utils/parse/sales/parseSalesExcel";
 import type {
     ClientSalesStat,
     ClientItemStat,
@@ -330,6 +330,104 @@ const clientInfo = computed(() => {
 
     return { contragent, branch, manager };
 });
+
+
+/**
+ * Все уникальные номенклатуры, которые покупал выбранный клиент.
+ * Список не зависит от фильтров каталога потребностей.
+ */
+const NOMENCLATURE_GROUPS = [
+    { label: "Преформы", pattern: /преформ/i },
+    { label: "Крышки", pattern: /крышк/i },
+    { label: "Ручки", pattern: /ручк/i },
+    { label: "Бутылки", pattern: /бутыл/i },
+    { label: "Флаконы", pattern: /флакон/i },
+    { label: "Банки", pattern: /банк/i },
+    { label: "Колпачки", pattern: /колпач/i },
+    { label: "Дозаторы", pattern: /дозатор/i },
+    { label: "Пробки", pattern: /пробк/i },
+    { label: "Этикетки", pattern: /этикет/i },
+    { label: "Контейнеры", pattern: /контейнер/i },
+] as const;
+
+const isNomenclatureExpanded = ref(false);
+const nomenclatureSearch = ref("");
+
+watch(selectedContragent, () => {
+    isNomenclatureExpanded.value = false;
+    nomenclatureSearch.value = "";
+});
+
+function getNomenclatureGroup(name: string): string {
+    const group = NOMENCLATURE_GROUPS.find(({ pattern }) =>
+        pattern.test(name),
+    );
+
+    // В этой базе позиции без явного маркера другого изделия относятся к преформам.
+    return group?.label ?? "Преформы";
+}
+
+/**
+ * Все уникальные номенклатуры выбранного клиента.
+ * Сначала группируем по типу изделия, затем сортируем товары
+ * внутри каждой группы по алфавиту.
+ */
+const selectedClientNomenclatures = computed(() => {
+    const contragent = selectedContragent.value;
+
+    if (!contragent) return [];
+
+    const key = normalizeForSorting(contragent);
+    const clientItems = clientNomenclaturesMap.value.get(key);
+
+    if (!clientItems?.length) return [];
+
+    return [
+        ...new Set(
+            clientItems
+                .map(item => item.name.trim())
+                .filter(Boolean),
+        ),
+    ].sort(compareNames);
+});
+
+const selectedClientNomenclatureGroups = computed(() => {
+    const query = normalizeForSorting(nomenclatureSearch.value);
+    const grouped = new Map<string, string[]>();
+
+    for (const name of selectedClientNomenclatures.value) {
+        if (query && !normalizeForSorting(name).includes(query)) {
+            continue;
+        }
+
+        const group = getNomenclatureGroup(name);
+        const items = grouped.get(group) ?? [];
+
+        items.push(name);
+        grouped.set(group, items);
+    }
+
+    const orderedLabels = [
+        "Преформы",
+        ...NOMENCLATURE_GROUPS
+            .map(group => group.label)
+            .filter(label => label !== "Преформы"),
+    ];
+
+    return orderedLabels
+        .filter(label => grouped.has(label))
+        .map(label => ({
+            label,
+            items: (grouped.get(label) ?? []).sort(compareNames),
+        }));
+});
+
+const filteredNomenclatureCount = computed(() =>
+    selectedClientNomenclatureGroups.value.reduce(
+        (total, group) => total + group.items.length,
+        0,
+    ),
+);
 
 // -----------------------------------------------------------------------------
 // Фильтры потребностей выбранного клиента
@@ -836,6 +934,152 @@ watch(selectedContragent, resetFilters);
                     </div>
                 </section>
 
+                <section
+                    class="purchased-nomenclatures"
+                    :class="{
+                        'purchased-nomenclatures--expanded':
+                            isNomenclatureExpanded,
+                    }"
+                >
+                    <button
+                        type="button"
+                        class="purchased-nomenclatures__toggle"
+                        :aria-expanded="isNomenclatureExpanded"
+                        @click="
+                            isNomenclatureExpanded =
+                                !isNomenclatureExpanded
+                        "
+                    >
+                        <span class="purchased-nomenclatures__toggle-icon">
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path
+                                    d="M5 7.5h14M5 12h14M5 16.5h8"
+                                    stroke="currentColor"
+                                    stroke-width="1.7"
+                                    stroke-linecap="round"
+                                />
+                            </svg>
+                        </span>
+
+                        <span class="purchased-nomenclatures__toggle-copy">
+                            <span class="purchased-nomenclatures__eyebrow">
+                                ИСТОРИЯ ПОКУПОК
+                            </span>
+                            <strong>Закупаемые номенклатуры</strong>
+                            <span class="purchased-nomenclatures__hint">
+                                Просмотр ассортимента клиента
+                            </span>
+                        </span>
+
+                        <span class="purchased-nomenclatures__count">
+                            <strong>{{ selectedClientNomenclatures.length }}</strong>
+                            <span>поз.</span>
+                        </span>
+
+                        <span
+                            class="purchased-nomenclatures__chevron"
+                            :class="{
+                                'purchased-nomenclatures__chevron--open':
+                                    isNomenclatureExpanded,
+                            }"
+                        >
+                            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                <path
+                                    d="m5 7.5 5 5 5-5"
+                                    stroke="currentColor"
+                                    stroke-width="1.7"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                            </svg>
+                        </span>
+                    </button>
+
+                    <div
+                        v-show="isNomenclatureExpanded"
+                        class="purchased-nomenclatures__content"
+                    >
+                        <div
+                            v-if="selectedClientNomenclatures.length"
+                            class="purchased-nomenclatures__toolbar"
+                        >
+                            <div class="purchased-nomenclatures__search">
+                                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                    <circle
+                                        cx="8.8"
+                                        cy="8.8"
+                                        r="5.8"
+                                        stroke="currentColor"
+                                        stroke-width="1.5"
+                                    />
+                                    <path
+                                        d="m13.2 13.2 4 4"
+                                        stroke="currentColor"
+                                        stroke-width="1.5"
+                                        stroke-linecap="round"
+                                    />
+                                </svg>
+                                <NInput
+                                    v-model:value="nomenclatureSearch"
+                                    size="small"
+                                    clearable
+                                    placeholder="Найти номенклатуру..."
+                                />
+                            </div>
+
+                            <span class="purchased-nomenclatures__result-count">
+                                {{ filteredNomenclatureCount }} из
+                                {{ selectedClientNomenclatures.length }}
+                            </span>
+                        </div>
+
+                        <div
+                            v-if="selectedClientNomenclatures.length"
+                            class="purchased-nomenclatures__groups"
+                        >
+                            <section
+                                v-for="group in selectedClientNomenclatureGroups"
+                                :key="group.label"
+                                class="purchased-nomenclatures__group"
+                            >
+                                <h3>
+                                    <span>{{ group.label }}</span>
+                                    <span class="purchased-nomenclatures__group-count">
+                                        {{ group.items.length }}
+                                    </span>
+                                </h3>
+
+                                <ul>
+                                    <li
+                                        v-for="name in group.items"
+                                        :key="name"
+                                        :title="name"
+                                    >
+                                        {{ name }}
+                                    </li>
+                                </ul>
+                            </section>
+
+                            <div
+                                v-if="!filteredNomenclatureCount"
+                                class="purchased-nomenclatures__no-results"
+                            >
+                                Совпадений не найдено
+                            </div>
+                        </div>
+
+                        <div
+                            v-else
+                            class="purchased-nomenclatures__empty"
+                        >
+                            {{
+                                isSalesLoading
+                                    ? "Загрузка истории покупок..."
+                                    : "История покупок по этому клиенту не найдена"
+                            }}
+                        </div>
+                    </div>
+                </section>
                 <section class="content-section">
                     <div class="catalog-sticky">
                         <div class="section-heading">
@@ -1761,6 +2005,272 @@ watch(selectedContragent, resetFilters);
     }
 }
 
+
+.purchased-nomenclatures {
+    margin: -13px 0 26px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--surface);
+    box-shadow: 0 2px 7px rgb(35 55 41 / 2%);
+    transition: border-color .18s ease, box-shadow .18s ease;
+
+    &:hover {
+        border-color: #d7e1d9;
+    }
+
+    &--expanded {
+        border-color: #d7e1d9;
+        box-shadow: 0 3px 12px rgb(35 55 41 / 4%);
+    }
+
+    &__toggle {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 67px;
+        gap: 12px;
+        padding: 11px 15px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background .18s ease;
+
+        &:hover {
+            background: #fafcf9;
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: -3px;
+        }
+    }
+
+    &__toggle-icon {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 34px;
+        place-items: center;
+        border: 1px solid #e6ede7;
+        border-radius: 9px;
+        background: #f7faf7;
+        color: #718477;
+
+        svg {
+            width: 17px;
+            height: 17px;
+        }
+    }
+
+    &__toggle-copy {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 2px;
+
+        strong {
+            color: #3d4d42;
+            font-size: 13px;
+            font-weight: 700;
+            line-height: 1.35;
+        }
+    }
+
+    &__eyebrow {
+        color: #91a096;
+        font-size: 9px;
+        font-weight: 750;
+        letter-spacing: 1.15px;
+        line-height: 1.2;
+    }
+
+    &__hint {
+        color: #9aa59d;
+        font-size: 10px;
+        line-height: 1.3;
+    }
+
+    &__count {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+        flex: 0 0 auto;
+        padding: 5px 8px;
+        border: 1px solid #e8eee9;
+        border-radius: 7px;
+        background: #f8faf8;
+        color: #87958b;
+
+        strong {
+            color: #53695a;
+            font-size: 13px;
+            font-weight: 750;
+            font-variant-numeric: tabular-nums;
+        }
+
+        span {
+            font-size: 10px;
+        }
+    }
+
+    &__chevron {
+        display: grid;
+        width: 25px;
+        height: 25px;
+        flex: 0 0 25px;
+        place-items: center;
+        border-radius: 6px;
+        color: #91a096;
+        transition: transform .2s ease, background .18s ease;
+
+        svg {
+            width: 17px;
+            height: 17px;
+        }
+
+        &--open {
+            transform: rotate(180deg);
+            background: #f2f6f2;
+        }
+    }
+
+    &__content {
+        padding: 0 15px 15px;
+        border-top: 1px solid #eef2ee;
+        animation: nomenclature-reveal .18s ease both;
+    }
+
+    &__toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 0 13px;
+    }
+
+    &__search {
+        display: flex;
+        width: min(100%, 340px);
+        min-width: 0;
+        align-items: center;
+        gap: 7px;
+        color: #9aa69d;
+
+        > svg {
+            width: 16px;
+            height: 16px;
+            flex: 0 0 16px;
+        }
+
+        :deep(.n-input) {
+            --n-border: 1px solid #e8eee9 !important;
+            --n-border-hover: 1px solid #cbd9ce !important;
+            --n-border-focus: 1px solid #b8cbbd !important;
+            --n-box-shadow-focus: 0 0 0 2px rgb(117 150 126 / 8%) !important;
+            font-size: 11px;
+        }
+    }
+
+    &__result-count {
+        flex: 0 0 auto;
+        color: #9aa59d;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    &__groups {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 13px 24px;
+        max-height: 330px;
+        overflow: auto;
+        padding: 1px 3px 2px 0;
+        scrollbar-color: #dce5de transparent;
+        scrollbar-width: thin;
+    }
+
+    &__group {
+        min-width: 0;
+
+        h3 {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin: 0 0 6px;
+            color: #53685a;
+            font-size: 11px;
+            font-weight: 750;
+            line-height: 1.4;
+        }
+
+        ul {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 3px 14px;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        li {
+            position: relative;
+            min-width: 0;
+            padding: 3px 0 3px 10px;
+            color: #68766d;
+            font-size: 10px;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+
+            &::before {
+                position: absolute;
+                top: 9px;
+                left: 0;
+                width: 3px;
+                height: 3px;
+                border-radius: 50%;
+                background: #a9b9ac;
+                content: "";
+            }
+        }
+    }
+
+    &__group-count {
+        display: inline-grid;
+        min-width: 17px;
+        height: 17px;
+        place-items: center;
+        padding: 0 4px;
+        border-radius: 5px;
+        background: #f0f5f0;
+        color: #829388;
+        font-size: 9px;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+    }
+
+    &__empty,
+    &__no-results {
+        padding: 17px 0 3px;
+        color: #929e95;
+        font-size: 11px;
+    }
+}
+
+@keyframes nomenclature-reveal {
+    from {
+        opacity: 0;
+        transform: translateY(-3px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
 .content-section {
     display: flex;
     flex-direction: column;
@@ -2716,6 +3226,50 @@ watch(selectedContragent, resetFilters);
 
         &__name strong {
             font-size: 12px;
+        }
+    }
+
+    .purchased-nomenclatures {
+        margin-top: -7px;
+
+        &__toggle {
+            min-height: 62px;
+            gap: 9px;
+            padding: 10px;
+        }
+
+        &__toggle-icon {
+            width: 31px;
+            height: 31px;
+            flex-basis: 31px;
+        }
+
+        &__hint {
+            display: none;
+        }
+
+        &__content {
+            padding: 0 10px 12px;
+        }
+
+        &__toolbar {
+            align-items: flex-start;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        &__search {
+            width: 100%;
+        }
+
+        &__groups {
+            grid-template-columns: 1fr;
+            gap: 12px;
+            max-height: 280px;
+        }
+
+        &__group ul {
+            grid-template-columns: 1fr;
         }
     }
 

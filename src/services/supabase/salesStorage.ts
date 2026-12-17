@@ -1,6 +1,6 @@
 
 import { supabase } from "./client";
-import type { SalesDocument } from "@/utils/parseSalesExcel";
+import type { SalesDocument } from "@/utils/parse/sales/parseSalesExcel";
 
 const BUCKET_NAME = "sales-data";
 const FILE_PATH = "sales.json";

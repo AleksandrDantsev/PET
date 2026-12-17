@@ -1,11 +1,6 @@
 
-import type {
-    SalesDocument,
-} from "./parseSalesExcel";
-
-import type {
-    DataObject,
-} from "@/types/TableSheetData";
+import type { SalesDocument } from "@/utils/parse/sales/parseSalesExcel";
+import type { DataObject } from "@/types/TableSheetData";
 
 import { ih } from "@/helpers/interchangeableFilters";
 import { check } from "@/helpers/checkInterchangeablePositions";
@@ -15,13 +10,45 @@ import { CONST_TITLES } from "@/configs/CONFIG_CONST";
 // НОРМАЛИЗАЦИЯ
 // =====================================================
 
-const normalize = (value: string): string => {
-    return value
-        .trim()
-        .replace(/\s+/g, " ")
-        .toLowerCase();
-};
+const normalize = (value: string): string =>
+    value.trim().replace(/\s+/g, " ").toLowerCase();
 
+
+// =====================================================
+// ИСКЛЮЧЕНИЯ ИЗ АНАЛИТИКИ
+// =====================================================
+
+const EXCLUDED_COUNTERPARTIES = new Set([
+    "!ИНВЕНТАРИЗАЦИЯ",
+].map(normalize));
+
+// Исключение по вхождению части текста
+const EXCLUDED_COUNTERPARTY_PARTS = [
+    "Частное лицо"
+].map(normalize);
+
+const filterDocuments = (
+    documents: SalesDocument[],
+): SalesDocument[] =>
+    documents.filter(document => {
+        const counterparty = normalize(document.counterparty);
+
+        // Проверка точного совпадения
+        if (EXCLUDED_COUNTERPARTIES.has(counterparty)) {
+            return false;
+        }
+
+        // Проверка вхождения части текста
+        if (
+            EXCLUDED_COUNTERPARTY_PARTS.some(part =>
+                counterparty.includes(part),
+            )
+        ) {
+            return false;
+        }
+
+        return true;
+    });
 // =====================================================
 // ТИПЫ РЕЗУЛЬТАТОВ
 // =====================================================
@@ -82,6 +109,110 @@ export interface SalesPeriod {
     daysCount: number;
 }
 
+export interface ItemClientStat {
+    counterparty: string;
+    totalQuantity: number;
+    totalAmount: number;
+    documentsCount: number;
+    lastSaleDate: string;
+    averageIntervalDays: number | null;
+}
+
+export interface ItemPriceStat {
+    averagePrice: number;
+    minPrice: number;
+    maxPrice: number;
+}
+
+export interface ItemPeriodComparison {
+    currentQuantity: number;
+    previousQuantity: number;
+    quantityChangePercent: number | null;
+    currentAmount: number;
+    previousAmount: number;
+    amountChangePercent: number | null;
+}
+
+export interface ItemClientActivity {
+    counterparty: string;
+    lastSaleDate: string;
+    daysSinceLastSale: number;
+    averageIntervalDays: number | null;
+    totalQuantity: number;
+    totalAmount: number;
+    documentsCount: number;
+}
+
+
+// =====================================================
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// =====================================================
+
+const getDocumentKey = (sale: ItemSalesRecord): string =>
+    [
+        sale.date,
+        sale.document.trim(),
+        normalize(sale.counterparty),
+    ].join("|");
+
+const getUniqueDocumentCount = (
+    history: ItemSalesRecord[],
+): number =>
+    new Set(history.map(getDocumentKey)).size;
+
+const getDaysBetween = (
+    firstDate: string,
+    secondDate: string,
+): number => {
+    const first = Date.parse(`${firstDate}T00:00:00Z`);
+    const second = Date.parse(`${secondDate}T00:00:00Z`);
+
+    if (!Number.isFinite(first) || !Number.isFinite(second)) {
+        return 0;
+    }
+
+    return Math.round(Math.abs(second - first) / 86_400_000);
+};
+
+const getAverageInterval = (
+    dates: string[],
+): number | null => {
+    const uniqueDates = Array.from(new Set(dates))
+        .sort((a, b) => a.localeCompare(b));
+
+    if (uniqueDates.length < 2) return null;
+
+    let totalDays = 0;
+
+    for (let i = 1; i < uniqueDates.length; i++) {
+        totalDays += getDaysBetween(
+            uniqueDates[i - 1],
+            uniqueDates[i],
+        );
+    }
+
+    return totalDays / (uniqueDates.length - 1);
+};
+
+const filterHistoryByPeriod = (
+    history: ItemSalesRecord[],
+    startDate?: string,
+    endDate?: string,
+): ItemSalesRecord[] =>
+    history.filter(sale => {
+        if (startDate && sale.date < startDate) return false;
+        if (endDate && sale.date > endDate) return false;
+        return true;
+    });
+
+const getPercentageChange = (
+    current: number,
+    previous: number,
+): number | null => {
+    if (previous === 0) return null;
+    return ((current - previous) / previous) * 100;
+};
+
 // =====================================================
 // 1. УНИКАЛЬНЫЕ ТОВАРЫ КАЖДОГО КЛИЕНТА
 // =====================================================
@@ -90,6 +221,7 @@ export const getUniqueItemsByClient = (
     documents: SalesDocument[],
 ): ClientSalesStat[] => {
     const clients = new Map<string, ClientSalesStat>();
+    documents = filterDocuments(documents);
 
     for (const document of documents) {
         const clientKey = normalize(document.counterparty);
@@ -115,7 +247,7 @@ export const getUniqueItemsByClient = (
             const itemKey = normalize(item.name);
 
             let itemStat = client.items.find(
-                (entry) => normalize(entry.name) === itemKey,
+                entry => normalize(entry.name) === itemKey,
             );
 
             if (!itemStat) {
@@ -136,7 +268,7 @@ export const getUniqueItemsByClient = (
     }
 
     return Array.from(clients.values())
-        .map((client) => ({
+        .map(client => ({
             ...client,
             itemsCount: client.items.length,
             items: client.items.sort(
@@ -155,9 +287,7 @@ const getDemandValue = (
     constant: string,
 ): string => {
     const title = CONST_TITLES[constant];
-
     if (!title) return "";
-
     return String(demand[title] ?? "").trim();
 };
 
@@ -166,36 +296,18 @@ const matchesDemand = (
     demand: DataObject,
 ): boolean => {
     const description = ih.getDescriptionProduct(itemName);
-
     if (!description) return false;
 
-    const {
-        type,
-        standard,
-        grams,
-        color,
-    } = description;
-
+    const { type, standard, grams, color } = description;
     if (!type) return false;
 
-    // Тип продукции
-    const demandType = getDemandValue(
-        demand,
-        "TYPE_OF_PRODUCT",
-    );
+    const demandType = getDemandValue(demand, "TYPE_OF_PRODUCT");
 
-    if (
-        demandType &&
-        !check.checkType(demandType, type)
-    ) {
+    if (demandType && !check.checkType(demandType, type)) {
         return false;
     }
 
-    // Стандарт
-    const demandStandard = getDemandValue(
-        demand,
-        "STANDARD",
-    );
+    const demandStandard = getDemandValue(demand, "STANDARD");
 
     if (
         demandStandard &&
@@ -204,27 +316,14 @@ const matchesDemand = (
         return false;
     }
 
-    // Граммовка
-    const weightFrom = getDemandValue(
-        demand,
-        "WEIGHT_FROM",
-    );
-
-    const weightTo = getDemandValue(
-        demand,
-        "WEIGHT_TO",
-    );
+    const weightFrom = getDemandValue(demand, "WEIGHT_FROM");
+    const weightTo = getDemandValue(demand, "WEIGHT_TO");
 
     if (weightFrom || weightTo) {
         if (grams === null) return false;
 
-        const min = weightFrom
-            ? ih.toNumGr(weightFrom)
-            : -Infinity;
-
-        const max = weightTo
-            ? ih.toNumGr(weightTo)
-            : Infinity;
+        const min = weightFrom ? ih.toNumGr(weightFrom) : -Infinity;
+        const max = weightTo ? ih.toNumGr(weightTo) : Infinity;
 
         if (
             (weightFrom && !Number.isFinite(min)) ||
@@ -233,12 +332,9 @@ const matchesDemand = (
             return false;
         }
 
-        if (grams < min || grams > max) {
-            return false;
-        }
+        if (grams < min || grams > max) return false;
     }
 
-    // Цвета
     const demandColors = [
         getDemandValue(demand, "PRIMARY_COLOR"),
         getDemandValue(demand, "INTERCHANGEABLE_COLORS"),
@@ -255,18 +351,11 @@ const matchesDemand = (
     return true;
 };
 
-/**
- * Возвращает товары клиента, соответствующие
- * параметрам конкретной потребности.
- */
 export const getItemsMatchingDemand = (
     items: ClientItemStat[],
     demand: DataObject,
-): ClientItemStat[] => {
-    return items.filter(item =>
-        matchesDemand(item.name, demand),
-    );
-};
+): ClientItemStat[] =>
+    items.filter(item => matchesDemand(item.name, demand));
 
 // =====================================================
 // 2. ИСТОРИЯ ПРОДАЖ КОНКРЕТНОГО ТОВАРА
@@ -277,8 +366,8 @@ export const getItemSalesHistory = (
     itemName: string,
 ): ItemSalesRecord[] => {
     const target = normalize(itemName);
-
     const history: ItemSalesRecord[] = [];
+    documents = filterDocuments(documents);
 
     for (const document of documents) {
         for (const item of document.items) {
@@ -301,7 +390,7 @@ export const getItemSalesHistory = (
 };
 
 // =====================================================
-// 3. ИСТОРИЯ ПРОДАЖ ТОВАРА ПО ДАТАМ
+// 3. ИСТОРИЯ ПРОДАЖ ПО ДАТАМ
 // =====================================================
 
 export const getItemSalesByDate = (
@@ -309,7 +398,6 @@ export const getItemSalesByDate = (
     itemName: string,
 ): ItemDailyStat[] => {
     const history = getItemSalesHistory(documents, itemName);
-
     const grouped = new Map<string, ItemDailyStat>();
 
     for (const sale of history) {
@@ -327,16 +415,19 @@ export const getItemSalesByDate = (
 
         day.totalAmount += sale.amount;
         day.totalQuantity += sale.quantity;
-        day.documentsCount++;
         day.sales.push(sale);
     }
 
     return Array.from(grouped.values())
-        .sort((a, b) => a.date.localeCompare(b.date));
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map(day => ({
+            ...day,
+            documentsCount: getUniqueDocumentCount(day.sales),
+        }));
 };
 
 // =====================================================
-// 4. ПОЛНАЯ СТАТИСТИКА ПО КОНКРЕТНОМУ ТОВАРУ
+// 4. ПОЛНАЯ СТАТИСТИКА ТОВАРА
 // =====================================================
 
 export const getItemSalesStat = (
@@ -348,7 +439,7 @@ export const getItemSalesStat = (
     if (!history.length) return null;
 
     const counterparties = new Set(
-        history.map((sale) => normalize(sale.counterparty)),
+        history.map(sale => normalize(sale.counterparty)),
     );
 
     return {
@@ -361,7 +452,7 @@ export const getItemSalesStat = (
             (sum, sale) => sum + sale.quantity,
             0,
         ),
-        documentsCount: history.length,
+        documentsCount: getUniqueDocumentCount(history),
         counterpartiesCount: counterparties.size,
         history,
     };
@@ -378,15 +469,16 @@ export const getClientItemSales = (
 ): ItemSalesRecord[] => {
     const clientKey = normalize(counterparty);
     const itemKey = normalize(itemName);
+    documents = filterDocuments(documents);
 
-    return documents.flatMap((document) => {
+    return documents.flatMap(document => {
         if (normalize(document.counterparty) !== clientKey) {
             return [];
         }
 
         return document.items
-            .filter((item) => normalize(item.name) === itemKey)
-            .map((item) => ({
+            .filter(item => normalize(item.name) === itemKey)
+            .map(item => ({
                 date: document.date,
                 document: document.document,
                 counterparty: document.counterparty,
@@ -405,14 +497,12 @@ export const getUniqueItems = (
     documents: SalesDocument[],
 ): string[] => {
     const items = new Map<string, string>();
+    documents = filterDocuments(documents);
 
     for (const document of documents) {
         for (const item of document.items) {
             const key = normalize(item.name);
-
-            if (!items.has(key)) {
-                items.set(key, item.name);
-            }
+            if (!items.has(key)) items.set(key, item.name);
         }
     }
 
@@ -430,13 +520,13 @@ export const getSalesSummary = (
 ): SalesSummary => {
     const counterparties = new Set<string>();
     const items = new Set<string>();
+    documents = filterDocuments(documents);
 
     let totalAmount = 0;
     let totalQuantity = 0;
 
     for (const document of documents) {
         counterparties.add(normalize(document.counterparty));
-
         totalAmount += document.totalAmount;
         totalQuantity += document.totalQuantity;
 
@@ -455,55 +545,211 @@ export const getSalesSummary = (
 };
 
 // =====================================================
-// 8. ПЕРИОД ПРОДАЖ В ФАЙЛЕ
+// 8. ПЕРИОД ПРОДАЖ
 // =====================================================
 
 export const getSalesPeriod = (
     documents: SalesDocument[],
 ): SalesPeriod => {
     if (!documents.length) {
-        return {
-            firstDate: null,
-            lastDate: null,
-            daysCount: 0,
-        };
+        return { firstDate: null, lastDate: null, daysCount: 0 };
+    }
+    documents = filterDocuments(documents);
+
+    const dates = documents
+        .map(document => document.date)
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
+
+    if (!dates.length) {
+        return { firstDate: null, lastDate: null, daysCount: 0 };
     }
 
-    let firstDate: string | null = null;
-    let lastDate: string | null = null;
-
-    for (const document of documents) {
-        const date = document.date;
-
-        if (!date) continue;
-
-        if (firstDate === null || date < firstDate) {
-            firstDate = date;
-        }
-
-        if (lastDate === null || date > lastDate) {
-            lastDate = date;
-        }
-    }
-
-    if (!firstDate || !lastDate) {
-        return {
-            firstDate: null,
-            lastDate: null,
-            daysCount: 0,
-        };
-    }
-
-    const firstTimestamp = Date.parse(`${firstDate}T00:00:00Z`);
-    const lastTimestamp = Date.parse(`${lastDate}T00:00:00Z`);
-
-    const daysCount = Math.floor(
-        (lastTimestamp - firstTimestamp) / 86_400_000,
-    ) + 1;
+    const firstDate = dates[0];
+    const lastDate = dates[dates.length - 1];
 
     return {
         firstDate,
         lastDate,
-        daysCount,
+        daysCount: getDaysBetween(firstDate, lastDate) + 1,
     };
+};
+
+// =====================================================
+// 9. СТАТИСТИКА ПОКУПАТЕЛЕЙ ТОВАРА
+// =====================================================
+
+export const getItemClientsStat = (
+    documents: SalesDocument[],
+    itemName: string,
+    startDate?: string,
+    endDate?: string,
+): ItemClientStat[] => {
+    const history = filterHistoryByPeriod(
+        getItemSalesHistory(documents, itemName),
+        startDate,
+        endDate,
+    );
+
+    const clients = new Map<string, ItemSalesRecord[]>();
+
+    for (const sale of history) {
+        const key = normalize(sale.counterparty);
+
+        if (!clients.has(key)) clients.set(key, []);
+        clients.get(key)!.push(sale);
+    }
+
+    return Array.from(clients.values())
+        .map(sales => ({
+            counterparty: sales[0].counterparty,
+            totalQuantity: sales.reduce(
+                (sum, sale) => sum + sale.quantity,
+                0,
+            ),
+            totalAmount: sales.reduce(
+                (sum, sale) => sum + sale.amount,
+                0,
+            ),
+            documentsCount: getUniqueDocumentCount(sales),
+            lastSaleDate: sales.reduce(
+                (latest, sale) =>
+                    sale.date > latest ? sale.date : latest,
+                sales[0].date,
+            ),
+            averageIntervalDays: getAverageInterval(
+                sales.map(sale => sale.date),
+            ),
+        }))
+        .sort((a, b) => b.totalAmount - a.totalAmount);
+};
+
+// =====================================================
+// 10. СТАТИСТИКА ЦЕНЫ ТОВАРА
+// =====================================================
+
+export const getItemPriceStat = (
+    documents: SalesDocument[],
+    itemName: string,
+    startDate?: string,
+    endDate?: string,
+): ItemPriceStat | null => {
+    const history = filterHistoryByPeriod(
+        getItemSalesHistory(documents, itemName),
+        startDate,
+        endDate,
+    ).filter(sale => sale.quantity > 0);
+
+    if (!history.length) return null;
+
+    const totalAmount = history.reduce(
+        (sum, sale) => sum + sale.amount,
+        0,
+    );
+
+    const totalQuantity = history.reduce(
+        (sum, sale) => sum + sale.quantity,
+        0,
+    );
+
+    const prices = history.map(
+        sale => sale.amount / sale.quantity,
+    );
+
+    return {
+        averagePrice: totalQuantity > 0
+            ? totalAmount / totalQuantity
+            : 0,
+        minPrice: Math.min(...prices),
+        maxPrice: Math.max(...prices),
+    };
+};
+
+// =====================================================
+// 11. СРАВНЕНИЕ ДВУХ ПЕРИОДОВ
+// =====================================================
+
+export const getItemPeriodComparison = (
+    documents: SalesDocument[],
+    itemName: string,
+    currentStartDate: string,
+    currentEndDate: string,
+    previousStartDate: string,
+    previousEndDate: string,
+): ItemPeriodComparison => {
+    const history = getItemSalesHistory(documents, itemName);
+
+    const current = filterHistoryByPeriod(
+        history,
+        currentStartDate,
+        currentEndDate,
+    );
+
+    const previous = filterHistoryByPeriod(
+        history,
+        previousStartDate,
+        previousEndDate,
+    );
+
+    const currentQuantity = current.reduce(
+        (sum, sale) => sum + sale.quantity,
+        0,
+    );
+
+    const previousQuantity = previous.reduce(
+        (sum, sale) => sum + sale.quantity,
+        0,
+    );
+
+    const currentAmount = current.reduce(
+        (sum, sale) => sum + sale.amount,
+        0,
+    );
+
+    const previousAmount = previous.reduce(
+        (sum, sale) => sum + sale.amount,
+        0,
+    );
+
+    return {
+        currentQuantity,
+        previousQuantity,
+        quantityChangePercent: getPercentageChange(
+            currentQuantity,
+            previousQuantity,
+        ),
+        currentAmount,
+        previousAmount,
+        amountChangePercent: getPercentageChange(
+            currentAmount,
+            previousAmount,
+        ),
+    };
+};
+
+// =====================================================
+// 12. АКТИВНОСТЬ ПОКУПАТЕЛЕЙ
+// =====================================================
+
+export const getItemClientsActivity = (
+    documents: SalesDocument[],
+    itemName: string,
+    referenceDate: string,
+): ItemClientActivity[] => {
+    return getItemClientsStat(documents, itemName)
+        .map(client => ({
+            counterparty: client.counterparty,
+            lastSaleDate: client.lastSaleDate,
+            daysSinceLastSale: getDaysBetween(
+                client.lastSaleDate,
+                referenceDate,
+            ),
+            averageIntervalDays: client.averageIntervalDays,
+            totalQuantity: client.totalQuantity,
+            totalAmount: client.totalAmount,
+            documentsCount: client.documentsCount,
+        }))
+        .sort((a, b) =>
+            b.daysSinceLastSale - a.daysSinceLastSale,
+        );
 };

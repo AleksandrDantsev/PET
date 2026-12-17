@@ -12,8 +12,8 @@ import {
 } from "naive-ui";
 import type { UploadFileInfo } from "naive-ui";
 import { uploadSalesData } from "@/services/supabase/salesStorage";
-import { parseSalesExcel } from "@/utils/parseSalesExcel";
-import type { SalesDocument } from "@/utils/parseSalesExcel";
+import { parseSalesExcel } from "@/utils/parse/sales/parseSalesExcel";
+import type { SalesDocument } from "@/utils/parse/sales/parseSalesExcel";
 
 import {
     getSalesSummary,

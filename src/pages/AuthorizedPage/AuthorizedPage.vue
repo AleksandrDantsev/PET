@@ -11,7 +11,7 @@ import {
 import { useRouter } from "vue-router";
 
 import ClientDemandsPage from "../ClientDemandsPage/ClientDemandsPage.vue";
-
+import AnalyticIcon from "@/components/icons/AnalyticIcon.vue";
 import { useGoogleSheets } from "@/composables/useGoogleSheets";
 import { useTabsDrag } from "@/composables/useTabsDrag";
 import { useAppTabs } from "@/composables/useAppTabs";
@@ -37,6 +37,10 @@ import { isConfigInitialized } from "@/configs/CONFIG_CONST";
 
 const TestsPage = defineAsyncComponent({
     loader: () => import("@/pages/TestsPage/TestsPage.vue"),
+});
+
+const SalesAnalyticsPage = defineAsyncComponent({
+    loader: () => import("@/pages/SalesAnalytics/SalesAnalytics.vue"),
 });
 
 const router = useRouter();
@@ -110,6 +114,11 @@ const navigationItems: NavigationItem[] = [
         label: "Тестирование",
         key: "tests",
         icon: ListChecksIcon,
+    },
+    {
+        label: "Анализ продаж",
+        key: "sales-analytics",
+        icon: AnalyticIcon,
     },
 ];
 
@@ -223,6 +232,14 @@ onMounted(() => {
                     <ClientDemandsPage
                         :interchangeable-data="interchangeableData"
                     />
+                </div>
+
+                <!-- Анализ продаж -->
+                <div
+                    v-show="activeSidebarItem === 'sales-analytics'"
+                    class="sales-analytics-content"
+                >
+                    <SalesAnalyticsPage />
                 </div>
 
                 <!-- Тестирование -->

@@ -8,17 +8,6 @@ import { useAppAuthorization } from "@/composables/useAppAuthorization";
 import { useAppReload } from "@/composables/useAppReload";
 
 import {
-    getUniqueItemsByClient,
-    getItemSalesHistory,
-    getItemSalesByDate,
-    getItemSalesStat,
-    getClientItemSales,
-    getUniqueItems,
-    getSalesSummary,
-    getSalesPeriod,
-} from "@/utils/parse/sales/salesAnalytics";
-
-import {
     NConfigProvider,
     NMessageProvider,
     NNotificationProvider,
@@ -27,8 +16,6 @@ import {
 } from "naive-ui";
 
 import { themeOverrides } from "@/theme/naiveTheme";
-import { parseSalesExcel } from "@/utils/parseSalesExcel";
-import { getLocalSalesData, syncSalesData } from "@/services/supabase/salesStorage";
 
 const { authorizedDepartment } = useAppAuthorization();
 
@@ -98,13 +85,13 @@ onMounted(async () => {
 
 // console.log("Период продаж:", period);
 
-        const testCache = async () => {
-            const result = await syncSalesData();
+        // const testCache = async () => {
+        //     const result = await syncSalesData();
 
-            console.log("Результат синхронизации:", result);
-        };
+        //     console.log("Результат синхронизации:", result);
+        // };
 
-        testCache();
+        // testCache();
 
     } catch (error) {
         console.error("Ошибка парсинга Excel:", error);
