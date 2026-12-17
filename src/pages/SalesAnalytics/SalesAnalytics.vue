@@ -1,3 +1,4 @@
+
 <script setup lang="ts">
 import {
     NAlert,
@@ -32,6 +33,9 @@ const {
     formatChange,
     getChangeClass,
     analyticsDocuments,
+    documentSearchOptions,
+    selectedDocumentIndex,
+    selectedSalesDocument,
     salesPeriod,
     salesPeriodLabel,
     resetPeriod,
@@ -95,6 +99,7 @@ const {
     setMode
 } = analytics;
 </script>
+
 <template>
     <div class="sales-page">
         <header class="topbar">
@@ -227,6 +232,125 @@ const {
                     {{ formatNumber(salesPeriod.daysCount) }} дн.
                 </span>
             </div>
+
+            <!-- DOCUMENT SEARCH -->
+
+            <section
+                v-if="analyticsDocuments.length"
+                class="document-search"
+            >
+                <div class="document-search__header">
+                    <div>
+                        <h3>Поиск реализации</h3>
+                        <span>
+                            Поиск по номеру документа, дате или контрагенту
+                        </span>
+                    </div>
+
+                    <NTag size="small" :bordered="false">
+                        {{ documentSearchOptions.length }}
+                    </NTag>
+                </div>
+
+                <NSelect
+                    v-model:value="selectedDocumentIndex"
+                    :options="documentSearchOptions"
+                    filterable
+                    clearable
+                    placeholder="Введите номер или название реализации..."
+                    size="small"
+                    class="document-search__select"
+                />
+
+                <div
+                    v-if="selectedSalesDocument"
+                    class="document-card"
+                >
+                    <div class="document-card__header">
+                        <div class="document-card__title">
+                            <span>Реализация</span>
+                            <strong>
+                                {{ selectedSalesDocument.document || "Без номера" }}
+                            </strong>
+                        </div>
+
+                        <NTag size="small" :bordered="false" type="success">
+                            {{ formatDate(selectedSalesDocument.date) }}
+                        </NTag>
+                    </div>
+
+                    <div class="document-card__info">
+                        <div class="document-card__field">
+                            <span>Контрагент</span>
+                            <strong>
+                                {{ selectedSalesDocument.counterparty || "—" }}
+                            </strong>
+                        </div>
+
+                        <div class="document-card__field">
+                            <span>Склад</span>
+                            <strong>
+                                {{ selectedSalesDocument.warehouse || "—" }}
+                            </strong>
+                        </div>
+
+                        <div class="document-card__field">
+                            <span>Общая сумма</span>
+                            <strong>
+                                {{ formatMoney(selectedSalesDocument.totalAmount) }}
+                            </strong>
+                        </div>
+
+                        <div class="document-card__field">
+                            <span>Общее количество</span>
+                            <strong>
+                                {{ formatNumber(selectedSalesDocument.totalQuantity) }} кор.
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="document-card__items">
+                        <div class="document-card__items-heading">
+                            <h4>Состав реализации</h4>
+
+                            <NTag size="small" :bordered="false">
+                                {{ selectedSalesDocument.items.length }} поз.
+                            </NTag>
+                        </div>
+
+                        <div class="document-items">
+                            <div
+                                v-for="(item, index) in selectedSalesDocument.items"
+                                :key="`${item.name}-${index}`"
+                                class="document-items__row"
+                            >
+                                <span class="document-items__index">
+                                    {{ index + 1 }}
+                                </span>
+
+                                <span class="document-items__name">
+                                    {{ item.name }}
+                                </span>
+
+                                <span class="document-items__quantity">
+                                    {{ formatNumber(item.quantity) }} кор.
+                                </span>
+
+                                <strong class="document-items__amount">
+                                    {{ formatMoney(item.amount) }}
+                                </strong>
+                            </div>
+
+                            <div
+                                v-if="!selectedSalesDocument.items.length"
+                                class="document-items__empty"
+                            >
+                                В реализации нет товарных позиций.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
 
             <Transition name="view" mode="out-in">
                 <section
@@ -444,7 +568,7 @@ const {
                             <div class="chart-summary">
                                 <div>
                                     <span>Средний объём реализации</span>
-                                    <strong>{{ formatNumber(averageDocumentQuantity) }}</strong>
+                                    <strong>{{ formatNumber(averageDocumentQuantity) + " кор." }}</strong>
                                 </div>
                                 <div>
                                     <span>Средняя сумма реализации</span>
@@ -1276,6 +1400,184 @@ const {
     white-space: nowrap;
 }
 
+/* DOCUMENT SEARCH */
+
+.document-search {
+    min-width: 0;
+    padding: 14px 15px;
+    margin-bottom: 16px;
+    border: 1px solid var(--n-border-color, #e8e8e8);
+    border-radius: 8px;
+    background: var(--n-card-color, #fff);
+}
+
+.document-search__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 11px;
+}
+
+.document-search__header h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.document-search__header span {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--n-text-color-3, #999);
+}
+
+.document-search__select {
+    width: 100%;
+}
+
+.document-search__select :deep(.n-base-selection-label) {
+    font-size: 12px;
+}
+
+.document-card {
+    min-width: 0;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--n-border-color, #e8e8e8);
+}
+
+.document-card__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.document-card__title {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.document-card__title span,
+.document-card__field > span {
+    font-size: 10px;
+    color: var(--n-text-color-3, #999);
+}
+
+.document-card__title strong {
+    font-size: 15px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.document-card__info {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--n-border-color, #e8e8e8);
+    border-radius: 6px;
+    background: var(--n-border-color, #e8e8e8);
+}
+
+.document-card__field {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 7px;
+    min-width: 0;
+    min-height: 65px;
+    padding: 10px 12px;
+    background: var(--n-card-color, #fff);
+}
+
+.document-card__field strong {
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.document-card__items {
+    margin-top: 15px;
+}
+
+.document-card__items-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 9px;
+}
+
+.document-card__items-heading h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.document-items {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.document-items__row {
+    display: grid;
+    grid-template-columns: 25px minmax(0, 1fr) 110px 130px;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 5px;
+    border-bottom: 1px solid var(--n-border-color, #e8e8e8);
+}
+
+.document-items__row:last-child {
+    border-bottom: 0;
+}
+
+.document-items__index {
+    font-size: 10px;
+    color: var(--n-text-color-3, #999);
+    font-variant-numeric: tabular-nums;
+}
+
+.document-items__name {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.document-items__quantity {
+    font-size: 11px;
+    color: var(--n-text-color-2, #666);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.document-items__amount {
+    font-size: 11px;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.document-items__empty {
+    padding: 18px 5px;
+    font-size: 11px;
+    text-align: center;
+    color: var(--n-text-color-3, #999);
+}
+
 /* EMPTY STATES */
 
 .empty-state {
@@ -2000,6 +2302,26 @@ const {
 
     .data-coverage__days {
         font-size: 9px;
+    }
+
+    .document-card__info {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .document-items__row {
+        grid-template-columns: 20px minmax(0, 1fr) auto;
+        gap: 7px;
+    }
+
+    .document-items__quantity {
+        grid-column: 2;
+        text-align: left;
+        font-size: 10px;
+    }
+
+    .document-items__amount {
+        grid-column: 3;
+        grid-row: 1 / 3;
     }
 
     .empty-state {
