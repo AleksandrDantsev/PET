@@ -2,6 +2,8 @@
 import { supabase } from "@/services/supabase/client";
 import type { Department } from "@/configs/permissions";
 
+export type TestRecordType = "test" | "return" | "refusal";
+
 export type TestRecord = {
     id: string;
     testedAt: number;
@@ -9,12 +11,16 @@ export type TestRecord = {
     updatedAt: number;
     comment: string;
     isSuitable: boolean;
+    recordType: TestRecordType;
     department: Department | null;
     updatedByDepartment: Department | null;
 };
 
 export type TestUpdate = Partial<
-    Pick<TestRecord, "testedAt" | "comment" | "isSuitable">
+    Pick<
+        TestRecord,
+        "testedAt" | "comment" | "isSuitable" | "recordType"
+    >
 >;
 
 export type UserDataSnapshot = {
@@ -50,12 +56,28 @@ type TestRow = {
     updated_at: string;
     comment: string;
     is_suitable: boolean;
+    record_type?: string | null;
     department: Department | null;
     updated_by_department: Department | null;
 };
 
 const TEST_SELECT_FIELDS =
-    "id, contragent_key, nomenclature_key, tested_at, created_at, updated_at, comment, is_suitable, department, updated_by_department";
+    "id, contragent_key, nomenclature_key, tested_at, created_at, updated_at, comment, is_suitable, record_type, department, updated_by_department";
+
+function normalizeTestRecordType(
+    value: unknown,
+): TestRecordType {
+    if (
+        value === "test" ||
+        value === "return" ||
+        value === "refusal"
+    ) {
+        return value;
+    }
+
+    // Совместимость со старыми записями.
+    return "test";
+}
 
 function mapTestRow(row: TestRow): TestRecord {
     return {
@@ -65,6 +87,7 @@ function mapTestRow(row: TestRow): TestRecord {
         updatedAt: Date.parse(row.updated_at),
         comment: row.comment,
         isSuitable: row.is_suitable,
+        recordType: normalizeTestRecordType(row.record_type),
         department: row.department,
         updatedByDepartment: row.updated_by_department,
     };
@@ -250,6 +273,7 @@ export async function createTest(
     testedAt: number,
     comment: string,
     isSuitable: boolean,
+    recordType: TestRecordType,
     department: Department,
 ): Promise<TestRecord> {
     const { data, error } = await supabase
@@ -260,6 +284,7 @@ export async function createTest(
             tested_at: testedAt,
             comment: comment.trim(),
             is_suitable: isSuitable,
+            record_type: recordType,
             department,
         })
         .select(TEST_SELECT_FIELDS)
@@ -279,6 +304,7 @@ export async function updateTest(
         tested_at?: number;
         comment?: string;
         is_suitable?: boolean;
+        record_type?: TestRecordType;
         updated_by_department: Department;
     } = {
         updated_by_department: updatedByDepartment,
@@ -294,6 +320,10 @@ export async function updateTest(
 
     if (updates.isSuitable !== undefined) {
         payload.is_suitable = updates.isSuitable;
+    }
+
+    if (updates.recordType !== undefined) {
+        payload.record_type = updates.recordType;
     }
 
     const { data, error } = await supabase
