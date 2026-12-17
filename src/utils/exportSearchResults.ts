@@ -41,8 +41,8 @@ export function exportSearchResults(
     const rows = results.map(({ demand, matchType }) => ({
         "Тип совпадения":
             matchType === "exact"
-                ? "Точное совпадение"
-                : "Взаимозаменяемая позиция",
+                ? "Продавалось клиенту"
+                : "Может быть взаимозаменяемым",
         "Контрагент": getString(demand[CONTRAGENT]),
         "Филиал": getString(demand[BRANCH_DELIVERY]),
         "Менеджер": getString(demand[MANAGER]),
@@ -64,7 +64,7 @@ export function exportSearchResults(
     const worksheet = XLSX.utils.json_to_sheet(rows);
 
     worksheet["!cols"] = [
-        { wch: 25 },
+        { wch: 33 },
         { wch: 30 },
         { wch: 10 },
         { wch: 20 },
