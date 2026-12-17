@@ -12,6 +12,7 @@ import {
     subscribeToUserData,
     makeClientRowKey,
     type TestRecord,
+    type TestRecordType,
     type TestUpdate,
     type UserDataSnapshot,
 } from "@/services/supabase/userDataService";
@@ -43,6 +44,14 @@ const pendingEvents: RealtimePayload[] = [];
 
 function isDepartment(value: unknown): value is Department {
     return value === "sales" || value === "procurement";
+}
+
+function isTestRecordType(value: unknown): value is TestRecordType {
+    return (
+        value === "test" ||
+        value === "return" ||
+        value === "refusal"
+    );
 }
 
 function removeTestFromState(id: string): void {
@@ -116,6 +125,9 @@ function applyRealtimeTestEvent(
         updatedAt: Date.parse(row.updated_at),
         comment: row.comment,
         isSuitable: row.is_suitable,
+        recordType: isTestRecordType(row.record_type)
+            ? row.record_type
+            : "test",
         department: isDepartment(row.department)
             ? row.department
             : null,
@@ -360,6 +372,7 @@ async function addTest(
     testedAt: number,
     comment: string,
     isSuitable: boolean,
+    recordType: TestRecordType,
     department: Department,
 ): Promise<TestRecord> {
     const record = await createTestRequest(
@@ -368,6 +381,7 @@ async function addTest(
         testedAt,
         comment,
         isSuitable,
+        recordType,
         department,
     );
 
