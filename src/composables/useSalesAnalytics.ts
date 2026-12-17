@@ -313,6 +313,31 @@ const salesPeriodLabel = computed(() => {
 });
 
 // =====================================================
+// DOCUMENT SEARCH
+// =====================================================
+
+const selectedDocumentIndex = ref<string | null>(null);
+
+const documentSearchOptions = computed(() =>
+    analyticsDocuments.value.map((document, index) => ({
+        label: [
+            document.document,
+            formatDate(document.date),
+            document.counterparty,
+        ].filter(Boolean).join(" · "),
+        value: String(index),
+    })),
+);
+
+const selectedSalesDocument = computed(() => {
+    if (selectedDocumentIndex.value === null) return null;
+
+    return analyticsDocuments.value[
+        Number(selectedDocumentIndex.value)
+    ] ?? null;
+});
+
+// =====================================================
 // PERIOD FILTER
 // =====================================================
 
@@ -1367,7 +1392,6 @@ const activityColumns: DataTableColumns<ItemClientActivity> = [
         title: "Кол-во покупок",
         key: "documentsCount",
         width: "10%",
-        align: "center",
     },
     {
         title: "Без покупки",
@@ -1462,14 +1486,12 @@ const coPurchaseColumns: DataTableColumns<CoPurchaseRow> = [
         key: "documentsCount",
         sorter: (a, b) => a.documentsCount - b.documentsCount,
         width: "17%",
-        align: "center",
     },
     {
         title: "Клиентов",
         key: "clientsCount",
         sorter: (a, b) => a.clientsCount - b.clientsCount,
         width: "12%",
-        align: "center",
     },
     {
         title: "Количество, кор.",
@@ -1560,14 +1582,12 @@ const clientCrossSellColumns: DataTableColumns<ClientCrossSellRow> = [
         key: "documentsCount",
         sorter: (a, b) => a.documentsCount - b.documentsCount,
         width: "15%",
-        align: "center",
     },
     {
         title: "Клиентов",
         key: "clientsCount",
         sorter: (a, b) => a.clientsCount - b.clientsCount,
         width: "13%",
-        align: "center",
     },
     {
         title: "Количество, кор.",
@@ -1839,6 +1859,9 @@ return {
     lostClientsCount,
     comparisonBounds,
     clientComparison,
+    documentSearchOptions,
+    selectedDocumentIndex,
+    selectedSalesDocument,
     clientAmountChange,
     clientQuantityChange,
     clientDocumentsChange,
