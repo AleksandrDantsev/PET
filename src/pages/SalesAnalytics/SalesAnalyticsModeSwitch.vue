@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PackageIcon from '@/components/icons/PackageIcon.vue';
+import ClientIcon from '@/components/icons/ClientIcon.vue';
 defineProps<{
     mode: "product" | "client";
 }>();
@@ -16,7 +18,9 @@ const emit = defineEmits<{
             :class="{ 'mode-switch__button--active': mode === 'product' }"
             @click="emit('change', 'product')"
         >
-            <span class="mode-switch__icon">▦</span>
+            <span class="mode-switch__icon">
+                <PackageIcon />
+            </span>
             Товар
         </button>
 
@@ -26,7 +30,9 @@ const emit = defineEmits<{
             :class="{ 'mode-switch__button--active': mode === 'client' }"
             @click="emit('change', 'client')"
         >
-            <span class="mode-switch__icon">◉</span>
+            <span class="mode-switch__icon">
+                <ClientIcon />
+            </span>
             Клиент
         </button>
     </section>
