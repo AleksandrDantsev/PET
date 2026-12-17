@@ -1,6 +1,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import * as XLSX from "xlsx";
 import {
     NAutoComplete,
     NButton,
@@ -17,18 +18,21 @@ import type { FormInst, FormRules, SelectOption } from "naive-ui";
 
 import PenIcon from "@/components/icons/PenIcon.vue";
 import TrashBinIcon from "@/components/icons/TrashBinIcon.vue";
+import BoxIcon from "@/components/icons/BoxIcon.vue";
 
 import { capitalize, normalize, normalizeForSorting } from "@/utils/normalize";
 import { CONTRAGENTS, CONST_TITLES } from "@/configs/CONFIG_CONST";
 import { useUserData } from "@/stores/userDataStore";
 import { useTableTests } from "@/composables/useTableTests";
 import type { TestListRecord } from "@/composables/useTableTests";
-
+import type { TestRecordType } from "@/services/supabase/userDataService";
+import DownloadArrowIcon from "@/components/icons/DownloadArrowIcon.vue";
 type ActualData = {
     values?: (string | number)[][] | null;
 } | null;
 
-type ResultFilter = "all" | "suitable" | "unsuitable";
+type RecordTypeFilter = "all" | TestRecordType;
+type UnderSoldFilter = "all" | "underSold" | "notUnderSold";
 
 type TestGroup = {
     contragentKey: string;
@@ -54,6 +58,32 @@ const isAdding = ref(false);
 const isSavingEdit = ref(false);
 const deletingTestId = ref<string | null>(null);
 
+// Типы записей
+
+const recordTypeOptions: SelectOption[] = [
+    { label: "Тестирование", value: "test" },
+    { label: "Возврат", value: "return" },
+    { label: "Отказ от тестирования", value: "refusal" },
+];
+
+const getRecordTypeLabel = (recordType: TestRecordType): string => {
+    switch (recordType) {
+    case "return":
+        return "Возврат";
+    case "refusal":
+        return "Отказ от тестирования";
+    case "test":
+    default:
+        return "Тестирование";
+    }
+};
+
+const selectInputText = (event: FocusEvent) => {
+    const input = event.target as HTMLInputElement;
+
+    input.select();
+};
+
 // Форма добавления
 
 const formRef = ref<FormInst | null>(null);
@@ -64,6 +94,7 @@ const initialFormValue = {
     testedAt: Date.now() as number | null,
     comment: "",
     isSuitable: true,
+    recordType: "test" as TestRecordType,
 };
 
 const formValue = reactive({ ...initialFormValue });
@@ -88,15 +119,9 @@ const formRules: FormRules = {
     },
     testedAt: {
         required: true,
-        message: "Укажите дату тестирования",
+        message: "Укажите дату записи",
         trigger: ["change"],
         type: "number",
-    },
-    isSuitable: {
-        required: true,
-        message: "Укажите результат тестирования",
-        trigger: ["change"],
-        type: "boolean",
     },
 };
 
@@ -194,7 +219,20 @@ const nomenclatureOptions = computed(() =>
     )
 );
 
-// Добавление теста
+// Проверка наличия номенклатуры в недопроданном
+
+const underSoldNomenclatureKeys = computed(() =>
+    new Set(
+        nomenclatureNames.value.map(name => normalize(name))
+    )
+);
+
+const isNomenclatureUnderSold = (nomenclatureKey: string) =>
+    underSoldNomenclatureKeys.value.has(
+        normalize(nomenclatureKey),
+    );
+
+// Добавление записи
 
 const selectedSuitability = computed<string>({
     get: () => String(formValue.isSuitable),
@@ -231,6 +269,7 @@ const hasFormData = computed(() =>
         formValue.nomenclature.trim() ||
         formValue.comment.trim() ||
         !formValue.isSuitable ||
+        formValue.recordType !== "test" ||
         formValue.testedAt === null
     )
 );
@@ -259,14 +298,15 @@ const addTest = async () => {
             testedAt: formValue.testedAt,
             comment: capitalize(formValue.comment.trim()),
             isSuitable: formValue.isSuitable,
+            recordType: formValue.recordType,
         });
 
-        message.success("Тестирование добавлено");
+        message.success("Запись добавлена");
         resetFormAfterAdding();
     } catch (error) {
         if (error instanceof Error && error.name !== "ValidationError") {
-            console.error("Не удалось добавить тестирование:", error);
-            message.error("Не удалось добавить тестирование");
+            console.error("Не удалось добавить запись:", error);
+            message.error("Не удалось добавить запись");
         }
     } finally {
         isAdding.value = false;
@@ -276,7 +316,14 @@ const addTest = async () => {
 // Поиск, фильтрация и группировка истории
 
 const searchQuery = ref("");
-const resultFilter = ref<ResultFilter>("all");
+const recordTypeFilter = ref<RecordTypeFilter>("all");
+const underSoldFilter = ref<UnderSoldFilter>("all");
+
+const underSoldFilterOptions: SelectOption[] = [
+    { label: "Все номенклатуры", value: "all" },
+    { label: "Есть в недопроданном", value: "underSold" },
+    { label: "Нет в недопроданном", value: "notUnderSold" },
+];
 
 const filteredTests = computed(() => {
     const query = searchQuery.value.trim().toLowerCase();
@@ -288,12 +335,23 @@ const filteredTests = computed(() => {
             test.nomenclatureKey.toLowerCase().includes(query) ||
             test.comment.toLowerCase().includes(query);
 
-        const matchesResult =
-            resultFilter.value === "all" ||
-            (resultFilter.value === "suitable" && test.isSuitable) ||
-            (resultFilter.value === "unsuitable" && !test.isSuitable);
+        // Записи без recordType считаются тестированием.
+        const recordType = test.recordType ?? "test";
 
-        return matchesQuery && matchesResult;
+        const matchesType =
+            recordTypeFilter.value === "all" ||
+            recordType === recordTypeFilter.value;
+
+        const isUnderSold = isNomenclatureUnderSold(
+            test.nomenclatureKey,
+        );
+
+        const matchesUnderSold =
+            underSoldFilter.value === "all" ||
+            (underSoldFilter.value === "underSold" && isUnderSold) ||
+            (underSoldFilter.value === "notUnderSold" && !isUnderSold);
+
+        return matchesQuery && matchesType && matchesUnderSold;
     });
 });
 
@@ -324,13 +382,13 @@ const groupedTests = computed<TestGroup[]>(() => {
         .map(group => ({
             ...group,
 
-            // Внутри группы: сначала последние проверки.
+            // Внутри группы: сначала последние записи.
             tests: [...group.tests].sort(
                 (a, b) => b.testedAt - a.testedAt,
             ),
         }))
         .sort((a, b) => {
-            // Карточки: сначала группы с последним созданным тестом.
+            // Карточки: сначала группы с последней созданной записью.
             const latestCreatedA = Math.max(
                 ...a.tests.map(test => test.createdAt),
             );
@@ -342,6 +400,98 @@ const groupedTests = computed<TestGroup[]>(() => {
             return latestCreatedB - latestCreatedA;
         });
 });
+
+// Экспорт истории в Excel
+
+const exportTestsToExcel = () => {
+    const tests = groupedTests.value.flatMap(group => group.tests);
+
+    if (!tests.length) {
+        message.info("Нет записей для выгрузки");
+        return;
+    }
+
+    const headers = [
+        "Дата записи",
+        "Тип записи",
+        "Клиент",
+        "Номенклатура",
+        "Результат",
+        "Комментарий",
+        "Кто создал запись",
+    ];
+
+    const rows = tests.map(test => {
+        const recordType = test.recordType ?? "test";
+
+        return [
+            new Date(test.testedAt),
+            getRecordTypeLabel(recordType),
+            getContragentLabel(test.contragentKey),
+            getNomenclatureLabel(test.nomenclatureKey),
+            recordType === "test"
+                ? test.isSuitable
+                    ? "Подходит"
+                    : "Не подходит"
+                : "",
+            test.comment || "",
+            getDepartmentLabel(test.department),
+        ];
+    });
+
+    const worksheet = XLSX.utils.aoa_to_sheet([
+        headers,
+        ...rows,
+    ]);
+
+    // Ширина столбцов
+    worksheet["!cols"] = [
+        { wch: 12 },
+        { wch: 17 },
+        { wch: 45 },
+        { wch: 45 },
+        { wch: 17 },
+        { wch: 55 },
+        { wch: 22 },
+    ];
+
+    // Формат даты
+    for (let row = 1; row <= rows.length; row++) {
+        const cell = worksheet[XLSX.utils.encode_cell({
+            r: row,
+            c: 0,
+        })];
+
+        if (cell) {
+            cell.z = "dd.mm.yyyy";
+        }
+    }
+
+    // Фильтры в заголовках Excel
+    worksheet["!autofilter"] = {
+        ref: XLSX.utils.encode_range({
+            s: { r: 0, c: 0 },
+            e: { r: rows.length, c: headers.length - 1 },
+        }),
+    };
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+        workbook,
+        worksheet,
+        "История записей",
+    );
+
+    const date = formatTestDate(Date.now()).replace(/\./g, "-");
+
+    XLSX.writeFile(
+        workbook,
+        `История_тестирований_${date}.xlsx`,
+    );
+
+    message.success(`Выгружается записей: ${tests.length}`);
+};
 
 // Постепенная загрузка истории
 
@@ -368,9 +518,9 @@ const loadMoreGroups = () => {
     );
 };
 
-// При изменении поиска или фильтра начинаем с начала списка.
+// При изменении поиска или фильтров начинаем с начала списка.
 watch(
-    [searchQuery, resultFilter],
+    [searchQuery, recordTypeFilter, underSoldFilter],
     () => {
         visibleGroupsCount.value = PAGE_SIZE;
     },
@@ -410,7 +560,7 @@ const getEditedDepartmentLabel = (
     return "Отдел не указан";
 };
 
-// Редактирование теста
+// Редактирование записи
 
 const editingTestId = ref<string | null>(null);
 
@@ -418,6 +568,7 @@ const editForm = reactive({
     testedAt: null as number | null,
     comment: "",
     isSuitable: "true",
+    recordType: "test" as TestRecordType,
 });
 
 const selectedEditSuitability = computed<string>({
@@ -438,6 +589,7 @@ const startEditing = (test: TestListRecord) => {
         testedAt: test.testedAt,
         comment: test.comment,
         isSuitable: String(test.isSuitable),
+        recordType: test.recordType ?? "test",
     });
 };
 
@@ -455,7 +607,7 @@ const saveEditing = async (id: string) => {
     }
 
     if (editForm.testedAt === null) {
-        message.warning("Укажите дату тестирования");
+        message.warning("Укажите дату записи");
         return;
     }
 
@@ -465,20 +617,25 @@ const saveEditing = async (id: string) => {
         await editTest(id, {
             testedAt: editForm.testedAt,
             comment: capitalize(editForm.comment.trim()),
-            isSuitable: editForm.isSuitable === "true",
+            recordType: editForm.recordType,
+            ...(editForm.recordType === "test"
+                ? {
+                    isSuitable: editForm.isSuitable === "true",
+                }
+                : {}),
         });
 
         editingTestId.value = null;
         message.success("Изменения сохранены");
     } catch (error) {
-        console.error("Не удалось изменить тестирование:", error);
+        console.error("Не удалось изменить запись:", error);
         message.error("Не удалось сохранить изменения");
     } finally {
         isSavingEdit.value = false;
     }
 };
 
-// Удаление теста
+// Удаление записи
 
 const deleteTest = async (id: string) => {
     if (deletingTestId.value || isSavingEdit.value) {
@@ -489,10 +646,10 @@ const deleteTest = async (id: string) => {
 
     try {
         await removeTest(id);
-        message.success("Тестирование удалено");
+        message.success("Запись удалена");
     } catch (error) {
-        console.error("Не удалось удалить тестирование:", error);
-        message.error("Не удалось удалить тестирование");
+        console.error("Не удалось удалить запись:", error);
+        message.error("Не удалось удалить запись");
     } finally {
         deletingTestId.value = null;
     }
@@ -533,13 +690,13 @@ onMounted(() => {
             </div>
 
             <div class="page-total">
-                <span>Всего тестов</span>
+                <span>Всего записей</span>
                 <strong>{{ getAllTests.length }}</strong>
             </div>
         </header>
 
         <div class="workspace">
-            <!-- Добавление теста -->
+            <!-- Добавление записи -->
             <section class="form-panel">
                 <div class="panel-heading">
                     <div class="heading-icon">
@@ -547,8 +704,8 @@ onMounted(() => {
                     </div>
 
                     <div>
-                        <h2>Новый тест</h2>
-                        <p>Заполните данные тестирования</p>
+                        <h2>Новая запись</h2>
+                        <p>Заполните данные записи</p>
                     </div>
                 </div>
 
@@ -559,6 +716,14 @@ onMounted(() => {
                     label-placement="top"
                     class="tests-form"
                 >
+                    <NFormItem label="Тип записи" path="recordType">
+                        <NSelect
+                            v-model:value="formValue.recordType"
+                            :options="recordTypeOptions"
+                            :disabled="isAdding"
+                        />
+                    </NFormItem>
+
                     <NFormItem label="Клиент" path="contragent">
                         <NAutoComplete
                             v-model:value="formValue.contragent"
@@ -582,7 +747,7 @@ onMounted(() => {
                     </NFormItem>
 
                     <div class="form-row">
-                        <NFormItem label="Дата проверки" path="testedAt">
+                        <NFormItem label="Дата записи" path="testedAt">
                             <NDatePicker
                                 v-model:value="formValue.testedAt"
                                 type="date"
@@ -591,7 +756,11 @@ onMounted(() => {
                             />
                         </NFormItem>
 
-                        <NFormItem label="Результат" path="isSuitable">
+                        <NFormItem
+                            v-if="formValue.recordType === 'test'"
+                            label="Результат"
+                            path="isSuitable"
+                        >
                             <NSelect
                                 v-model:value="selectedSuitability"
                                 :options="suitabilityOptions"
@@ -631,7 +800,7 @@ onMounted(() => {
                 </NForm>
             </section>
 
-            <!-- История тестирования -->
+            <!-- История записей -->
             <section class="history-panel">
                 <div class="panel-heading">
                     <div class="heading-icon history-icon">
@@ -639,9 +808,23 @@ onMounted(() => {
                     </div>
 
                     <div>
-                        <h2>История тестирования</h2>
-                        <p>Сохранённые результаты тестирования</p>
+                        <h2>История записей</h2>
+                        <p>Сохранённые тестирования, возвраты и отказы</p>
                     </div>
+
+                    <NButton
+                        secondary
+                        size="small"
+                        class="export-button"
+                        :disabled="filteredTestCount === 0"
+                        @click="exportTestsToExcel"
+                    >
+                        <template #icon>
+                            <DownloadArrowIcon />
+                        </template>
+
+                        Excel
+                    </NButton>
                 </div>
 
                 <div class="search-panel">
@@ -650,50 +833,76 @@ onMounted(() => {
                         placeholder="Поиск по клиенту, номенклатуре или комментарию"
                         clearable
                         size="large"
+                        @focus="selectInputText"
                     >
                         <template #prefix>
                             <span class="search-icon">⌕</span>
                         </template>
                     </NInput>
 
-                    <div class="history-filters">
-                        <button
-                            :class="{ active: resultFilter === 'all' }"
-                            @click="resultFilter = 'all'"
-                        >
-                            Все
-                            <span class="quantity-test">
-                                {{ getAllTests.length }}
+                    <div class="history-filter-row">
+                        <div class="history-filters">
+                            <button
+                                :class="{ active: recordTypeFilter === 'all' }"
+                                @click="recordTypeFilter = 'all'"
+                            >
+                                Все
+                                <span class="quantity-test">
+                                    {{ getAllTests.length }}
+                                </span>
+                            </button>
+
+                            <button
+                                :class="{ active: recordTypeFilter === 'test' }"
+                                @click="recordTypeFilter = 'test'"
+                            >
+                                Тестирование
+                            </button>
+
+                            <button
+                                :class="{ active: recordTypeFilter === 'return' }"
+                                @click="recordTypeFilter = 'return'"
+                            >
+                                Возврат
+                            </button>
+
+                            <button
+                                :class="{ active: recordTypeFilter === 'refusal' }"
+                                @click="recordTypeFilter = 'refusal'"
+                            >
+                                Отказ от тестирования
+                            </button>
+                        </div>
+
+                        <div class="under-sold-filter">
+                            <span class="under-sold-filter__icon">
+                                <BoxIcon />
                             </span>
-                        </button>
 
-                        <button
-                            :class="{ active: resultFilter === 'suitable' }"
-                            @click="resultFilter = 'suitable'"
-                        >
-                            Подходит
-                        </button>
-
-                        <button
-                            :class="{ active: resultFilter === 'unsuitable' }"
-                            @click="resultFilter = 'unsuitable'"
-                        >
-                            Не подходит
-                        </button>
+                            <NSelect
+                                v-model:value="underSoldFilter"
+                                :options="underSoldFilterOptions"
+                                size="small"
+                                :consistent-menu-width="false"
+                                class="under-sold-select"
+                            />
+                        </div>
                     </div>
 
                     <div class="search-summary">
                         <span>
                             {{
-                                searchQuery || resultFilter !== "all"
+                                searchQuery ||
+                                    recordTypeFilter !== "all" ||
+                                    underSoldFilter !== "all"
                                     ? "Результаты поиска"
-                                    : "Последние проверки"
+                                    : "Последние записи"
                             }}
                         </span>
 
                         <span>
                             {{ groupedTests.length }} карточек ·
-                            {{ filteredTestCount }} проверок
+                            {{ filteredTestCount }} записей
                         </span>
                     </div>
                 </div>
@@ -728,6 +937,15 @@ onMounted(() => {
                                     <div class="record-info">
                                         <h3>
                                             {{ getNomenclatureLabel(group.nomenclatureKey) }}
+
+                                            <span
+                                                v-if="isNomenclatureUnderSold(group.nomenclatureKey)"
+                                                class="under-sold-indicator"
+                                                title="Есть в недопроданном"
+                                                aria-label="Есть в недопроданном"
+                                            >
+                                                <BoxIcon />
+                                            </span>
                                         </h3>
 
                                         <span class="record-client">
@@ -739,10 +957,10 @@ onMounted(() => {
                                         {{ group.tests.length }}
                                         {{
                                             group.tests.length === 1
-                                                ? "тест"
+                                                ? "запись"
                                                 : group.tests.length < 5
-                                                    ? "теста"
-                                                    : "тестов"
+                                                    ? "записи"
+                                                    : "записей"
                                         }}
                                     </span>
                                 </div>
@@ -765,15 +983,23 @@ onMounted(() => {
                                             >
                                                 <div class="edit-heading">
                                                     <strong>
-                                                        Редактирование тестирования
+                                                        Редактирование записи
                                                     </strong>
                                                     <span>
-                                                        Изменение результата проверки
+                                                        Можно изменить тип и данные записи
                                                     </span>
                                                 </div>
 
+                                                <NFormItem label="Тип записи">
+                                                    <NSelect
+                                                        v-model:value="editForm.recordType"
+                                                        :options="recordTypeOptions"
+                                                        :disabled="isSavingEdit"
+                                                    />
+                                                </NFormItem>
+
                                                 <div class="edit-fields">
-                                                    <NFormItem label="Дата тестирования">
+                                                    <NFormItem label="Дата записи">
                                                         <NDatePicker
                                                             v-model:value="editForm.testedAt"
                                                             type="date"
@@ -782,7 +1008,10 @@ onMounted(() => {
                                                         />
                                                     </NFormItem>
 
-                                                    <NFormItem label="Результат">
+                                                    <NFormItem
+                                                        v-if="editForm.recordType === 'test'"
+                                                        label="Результат"
+                                                    >
                                                         <NSelect
                                                             v-model:value="selectedEditSuitability"
                                                             :options="suitabilityOptions"
@@ -798,7 +1027,7 @@ onMounted(() => {
                                                     <NInput
                                                         v-model:value="editForm.comment"
                                                         type="textarea"
-                                                        placeholder="Укажите комментарий к тестированию..."
+                                                        placeholder="Укажите комментарий..."
                                                         :autosize="{ minRows: 2, maxRows: 4 }"
                                                         :disabled="isSavingEdit"
                                                     />
@@ -826,7 +1055,7 @@ onMounted(() => {
                                                 </div>
                                             </div>
 
-                                            <!-- Просмотр теста -->
+                                            <!-- Просмотр записи -->
                                             <div
                                                 v-else
                                                 key="content"
@@ -834,6 +1063,14 @@ onMounted(() => {
                                             >
                                                 <div class="test-record-main">
                                                     <span
+                                                        class="record-type-label"
+                                                        :class="`record-type-${test.recordType ?? 'test'}`"
+                                                    >
+                                                        {{ getRecordTypeLabel(test.recordType ?? "test") }}
+                                                    </span>
+
+                                                    <span
+                                                        v-if="(test.recordType ?? 'test') === 'test'"
                                                         class="result-label"
                                                         :class="test.isSuitable
                                                             ? 'result-success'
@@ -870,7 +1107,7 @@ onMounted(() => {
                                                         <NButton
                                                             quaternary
                                                             class="icon-action"
-                                                            aria-label="Редактировать тест"
+                                                            aria-label="Редактировать запись"
                                                             :disabled="!!deletingTestId || isSavingEdit"
                                                             @click="startEditing(test)"
                                                         >
@@ -888,7 +1125,7 @@ onMounted(() => {
                                                                     quaternary
                                                                     type="error"
                                                                     class="icon-action"
-                                                                    aria-label="Удалить тест"
+                                                                    aria-label="Удалить запись"
                                                                     :loading="deletingTestId === test.id"
                                                                     :disabled="!!deletingTestId || isSavingEdit"
                                                                 >
@@ -896,7 +1133,7 @@ onMounted(() => {
                                                                 </NButton>
                                                             </template>
 
-                                                            Удалить это тестирование?
+                                                            Удалить эту запись?
                                                         </NPopconfirm>
                                                     </div>
                                                 </div>
@@ -982,6 +1219,7 @@ onMounted(() => {
     --border: #e9e9e5;
     --success: #188b5b;
     --danger: #c94d4d;
+    --gold: #f3e670;
 
     width: calc(100% - 64px);
     max-width: 1800px;
@@ -1064,7 +1302,7 @@ onMounted(() => {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 22px;
+    margin-bottom: 12px;
 
     h2 {
         margin: 0;
@@ -1102,7 +1340,7 @@ onMounted(() => {
 
 .tests-form {
     :deep(.n-form-item) {
-        margin-bottom: 17px;
+        margin-bottom: 10px;
     }
 
     :deep(.n-form-item-feedback-wrapper) {
@@ -1110,7 +1348,7 @@ onMounted(() => {
     }
 
     :deep(.n-form-item-label) {
-        padding-bottom: 6px;
+        padding-bottom: 4px;
     }
 
     :deep(.n-form-item-label__text) {
@@ -1129,7 +1367,7 @@ onMounted(() => {
     :deep(.n-input),
     :deep(.n-base-selection),
     :deep(.n-date-picker .n-input) {
-        --n-height: 38px;
+        --n-height: 36px;
         border-radius: 5px;
     }
 }
@@ -1179,11 +1417,19 @@ onMounted(() => {
 
 /* Фильтры */
 
+.history-filter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin-top: 13px;
+}
+
 .history-filters {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 13px;
 
     button {
         display: inline-flex;
@@ -1233,6 +1479,19 @@ onMounted(() => {
 
         &:nth-child(3) {
             &:hover {
+                border-color: #e4c99d;
+                color: #98713c;
+            }
+
+            &.active {
+                border-color: #e4c99d;
+                background: #f8f2e8;
+                color: #98713c;
+            }
+        }
+
+        &:nth-child(4) {
+            &:hover {
                 border-color: #e4aaaa;
                 color: #c94d4d;
             }
@@ -1248,6 +1507,45 @@ onMounted(() => {
 
 .quantity-test {
     transform: translate(-1px, 1px);
+}
+
+/* Отдельный фильтр недопроданного */
+
+.under-sold-filter {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 190px;
+    margin-left: auto;
+    padding-left: 12px;
+    border-left: 1px solid #e5e4de;
+}
+
+.under-sold-filter__icon {
+    flex-shrink: 0;
+    color: var(--gold);
+    font-size: 10px;
+    line-height: 1;
+}
+
+.under-sold-select {
+    width: 190px;
+    flex-shrink: 0;
+
+    :deep(.n-base-selection) {
+        --n-height: 30px;
+        --n-border: #e7dfd1;
+        --n-border-hover: #c9ad7b;
+        --n-border-active: #c9ad7b;
+        --n-border-focus: #c9ad7b;
+        --n-box-shadow-active: 0 0 0 2px rgba(181, 139, 69, 0.08);
+        --n-text-color: #77664b;
+        --n-placeholder-color: #a39886;
+
+        border-radius: 5px;
+        background: #fbf9f5;
+        font-size: 11px;
+    }
 }
 
 .search-summary {
@@ -1297,6 +1595,10 @@ onMounted(() => {
         min-width: 0;
 
         h3 {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 7px;
             margin: 0;
             font-size: 14px;
             font-weight: 600;
@@ -1304,6 +1606,25 @@ onMounted(() => {
             overflow-wrap: anywhere;
         }
     }
+}
+
+/* Неброский маркер недопроданного */
+
+.under-sold-indicator {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    border: 1px solid rgba(181, 139, 69, 0.2);
+    border-radius: 4px;
+    background: #fdfbd56c;
+    color: var(--gold);
+    font-size: 8px;
+    line-height: 1;
+    cursor: help;
+    transform: translateY(-1px);
 }
 
 .record-client {
@@ -1351,6 +1672,10 @@ onMounted(() => {
 }
 
 .test-record-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
     grid-column: 1;
     grid-row: 1;
     min-width: 0;
@@ -1367,6 +1692,18 @@ onMounted(() => {
     grid-column: 2;
     grid-row: 1;
     min-width: 130px;
+}
+
+.export-button {
+    flex-shrink: 0;
+    margin-left: auto;
+    border-radius: 5px;
+    color: #536d8a;
+    font-size: 12px;
+
+    &:hover {
+        color: #3569a8;
+    }
 }
 
 .record-tested {
@@ -1389,7 +1726,39 @@ onMounted(() => {
     text-align: right;
 }
 
-/* Результат */
+/* Тип записи */
+
+.record-type-label {
+    display: inline-block;
+    padding: 5px 9px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.record-type-test {
+    border-color: #dce5ef;
+    background: #f0f4f8;
+    color: #536d8a;
+}
+
+.record-type-return {
+    border-color: #eadfc9;
+    background: #f8f3e9;
+    color: #98713c;
+}
+
+.record-type-refusal {
+    border-color: #eadada;
+    background: #f8eeee;
+    color: #a45e5e;
+}
+
+/* Результат тестирования */
 
 .result-label {
     display: inline-block;
@@ -1414,7 +1783,8 @@ onMounted(() => {
 }
 
 .record-comment {
-    margin: 9px 0 0;
+    flex-basis: 100%;
+    margin: 2px 0 0;
     color: #64676a;
     font-size: 12px;
     line-height: 1.55;
@@ -1451,7 +1821,7 @@ onMounted(() => {
 .record-edited {
     justify-content: flex-end;
     margin-left: auto;
-    color: #a47735;
+    color: #a49935;
     text-align: right;
 }
 
@@ -1461,7 +1831,7 @@ onMounted(() => {
 }
 
 .record-edited .audit-label {
-    color: #b38b51;
+    color: #b1b351;
 }
 
 .audit-separator {
@@ -1516,6 +1886,18 @@ onMounted(() => {
     span {
         color: var(--muted);
         font-size: 12px;
+    }
+}
+
+.edit-record {
+    :deep(.n-form-item-label__text) {
+        color: #555b62;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    :deep(.n-base-selection) {
+        width: 100%;
     }
 }
 
@@ -1674,6 +2056,26 @@ onMounted(() => {
 
     .form-panel {
         position: static;
+    }
+}
+
+@media (max-width: 600px) {
+    .history-filter-row {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .under-sold-filter {
+        width: 100%;
+        margin-left: 0;
+        padding-top: 10px;
+        padding-left: 0;
+        border-top: 1px solid #e5e4de;
+        border-left: 0;
+    }
+
+    .under-sold-select {
+        width: 100%;
     }
 }
 
