@@ -1,0 +1,35 @@
+<template>
+    <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        class="lucide lucide-package-check preview-icon"
+    >
+        <path
+            vector-effect="non-scaling-stroke"
+            d="M12 22V12"
+        />
+        <path
+            vector-effect="non-scaling-stroke"
+            d="m16 17 2 2 4-4"
+        />
+        <path
+            vector-effect="non-scaling-stroke"
+            d="M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"
+        />
+        <path
+            vector-effect="non-scaling-stroke"
+            d="M3.29 7 12 12l8.71-5"
+        />
+        <path
+            vector-effect="non-scaling-stroke"
+            d="m7.5 4.27 8.997 5.148"
+        />
+    </svg>
+</template>
