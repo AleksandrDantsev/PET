@@ -1,3 +1,4 @@
+
 import { computed } from "vue";
 
 import type { DataObject } from "@/types/TableSheetData";
@@ -8,6 +9,7 @@ import { useAppAuthorization } from "@/composables/useAppAuthorization";
 
 import type {
     TestRecord,
+    TestRecordType,
     TestUpdate,
 } from "@/services/supabase/userDataService";
 
@@ -22,6 +24,7 @@ export type TestInput = {
     testedAt: number;
     comment: string;
     isSuitable: boolean;
+    recordType: TestRecordType;
 };
 
 export const useTableTests = () => {
@@ -83,6 +86,7 @@ export const useTableTests = () => {
 
                 return records.map(record => ({
                     ...record,
+                    recordType: record.recordType ?? "test",
                     contragentKey,
                     nomenclatureKey,
                 }));
@@ -99,7 +103,7 @@ export const useTableTests = () => {
         }
 
         if (!Number.isFinite(input.testedAt) || input.testedAt < 0) {
-            throw new Error("Некорректная дата тестирования");
+            throw new Error("Некорректная дата записи");
         }
 
         const department = authorizedDepartment.value;
@@ -117,6 +121,7 @@ export const useTableTests = () => {
             input.testedAt,
             input.comment,
             input.isSuitable,
+            input.recordType,
             department,
         );
     };
@@ -126,6 +131,7 @@ export const useTableTests = () => {
         testedAt: number,
         comment: string,
         isSuitable: boolean,
+        recordType: TestRecordType = "test",
     ): Promise<void> => {
         await addTestFor({
             contragent: getClientKey(row),
@@ -133,6 +139,7 @@ export const useTableTests = () => {
             testedAt,
             comment,
             isSuitable,
+            recordType,
         });
     };
 
