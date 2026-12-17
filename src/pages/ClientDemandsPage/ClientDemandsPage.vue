@@ -6,7 +6,7 @@ import { NInput, NEmpty } from "naive-ui";
 import { useCopyToClipboard } from "@/composables/useCopyToClipboard";
 import { cutOverflowedText, normalizeForSorting } from "@/utils/normalize";
 import { exportSearchResults as exportToExcel } from "@/utils/exportSearchResults";
-
+import DownloadArrowIcon from "@/components/icons/DownloadArrowIcon.vue";
 import type {
     DataObject,
     IGoogleTableData,
@@ -1256,15 +1256,7 @@ watch(selectedContragent, resetFilters);
                                 class="export-button"
                                 @click="handleExport"
                             >
-                                <svg viewBox="0 0 24 24" fill="none">
-                                    <path
-                                        d="M12 3V15M7 10L12 15L17 10M5 19H19"
-                                        stroke="currentColor"
-                                        stroke-width="1.7"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                    />
-                                </svg>
+                                <DownloadArrowIcon />
                                 Выгрузить в Excel
                             </button>
                         </div>
