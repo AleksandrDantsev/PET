@@ -91,7 +91,7 @@ const formRef = ref<FormInst | null>(null);
 const initialFormValue = {
     contragent: "",
     nomenclature: "",
-    testedAt: Date.now() as number | null,
+    testedAt: null as number | null,
     comment: "",
     isSuitable: true,
     recordType: "test" as TestRecordType,
@@ -246,19 +246,13 @@ const resetForm = () => {
         return;
     }
 
-    Object.assign(formValue, {
-        ...initialFormValue,
-        testedAt: Date.now(),
-    });
+    Object.assign(formValue, initialFormValue);
 
     formRef.value?.restoreValidation();
 };
 
 const resetFormAfterAdding = () => {
-    Object.assign(formValue, {
-        ...initialFormValue,
-        testedAt: Date.now(),
-    });
+    Object.assign(formValue, initialFormValue);
 
     formRef.value?.restoreValidation();
 };
@@ -270,7 +264,7 @@ const hasFormData = computed(() =>
         formValue.comment.trim() ||
         !formValue.isSuitable ||
         formValue.recordType !== "test" ||
-        formValue.testedAt === null
+        formValue.testedAt !== null
     )
 );
 
@@ -429,10 +423,10 @@ const exportTestsToExcel = () => {
             getRecordTypeLabel(recordType),
             getContragentLabel(test.contragentKey),
             getNomenclatureLabel(test.nomenclatureKey),
-            recordType === "test"
+            recordType !== "return"
                 ? test.isSuitable
                     ? "Подходит"
-                    : "Не подходит"
+                    : "Не подходит" 
                 : "",
             test.comment || "",
             getDepartmentLabel(test.department),
@@ -485,12 +479,14 @@ const exportTestsToExcel = () => {
 
     const date = formatTestDate(Date.now()).replace(/\./g, "-");
 
+    const quantityTests = tests.length;
+
     XLSX.writeFile(
         workbook,
-        `История_тестирований_${date}.xlsx`,
+        `История_тестирований_${date}_(${quantityTests} ед.).xlsx`,
     );
 
-    message.success(`Выгружается записей: ${tests.length}`);
+    message.warning(`Выгружается записей: ${quantityTests}`);
 };
 
 // Постепенная загрузка истории
@@ -618,7 +614,7 @@ const saveEditing = async (id: string) => {
             testedAt: editForm.testedAt,
             comment: capitalize(editForm.comment.trim()),
             recordType: editForm.recordType,
-            ...(editForm.recordType === "test"
+            ...(editForm.recordType !== "return"
                 ? {
                     isSuitable: editForm.isSuitable === "true",
                 }
@@ -757,7 +753,7 @@ onMounted(() => {
                         </NFormItem>
 
                         <NFormItem
-                            v-if="formValue.recordType === 'test'"
+                            v-if="formValue.recordType !== 'return'"
                             label="Результат"
                             path="isSuitable"
                         >
@@ -920,18 +916,17 @@ onMounted(() => {
                         key="list"
                         class="history-results"
                     >
-                        <TransitionGroup
-                            name="test-list"
-                            tag="div"
-                            class="tests-list"
-                        >
+                        <div class="tests-list">
                             <article
-                                v-for="group in visibleGroups"
+                                v-for="(group, index) in visibleGroups"
                                 :key="JSON.stringify([
                                     group.contragentKey,
                                     group.nomenclatureKey,
                                 ])"
                                 class="test-group"
+                                :style="{
+                                    '--appear-delay': `${Math.min(index * 25, 150)}ms`,
+                                }"
                             >
                                 <div class="group-header">
                                     <div class="record-info">
@@ -1009,7 +1004,7 @@ onMounted(() => {
                                                     </NFormItem>
 
                                                     <NFormItem
-                                                        v-if="editForm.recordType === 'test'"
+                                                        v-if="editForm.recordType !== 'return'"
                                                         label="Результат"
                                                     >
                                                         <NSelect
@@ -1070,19 +1065,17 @@ onMounted(() => {
                                                     </span>
 
                                                     <span
-                                                        v-if="(test.recordType ?? 'test') === 'test'"
                                                         class="result-label"
-                                                        :class="test.isSuitable
-                                                            ? 'result-success'
-                                                            : 'result-failure'"
+                                                        :class="(test.recordType ?? 'test') === 'return' || !test.isSuitable
+                                                            ? 'result-failure'
+                                                            : 'result-success'"
                                                     >
                                                         {{
-                                                            test.isSuitable
-                                                                ? "Подходит"
-                                                                : "Не подходит"
+                                                            (test.recordType ?? 'test') === 'return' || !test.isSuitable
+                                                                ? "Не подходит"
+                                                                : "Подходит"
                                                         }}
                                                     </span>
-
                                                     <p
                                                         v-if="test.comment"
                                                         class="record-comment"
@@ -1173,7 +1166,7 @@ onMounted(() => {
                                     </div>
                                 </div>
                             </article>
-                        </TransitionGroup>
+                        </div>
 
                         <!-- Кнопка следующей порции -->
                         <div
@@ -2005,20 +1998,19 @@ onMounted(() => {
     }
 }
 
-.test-list-enter-active,
-.test-list-leave-active {
-    transition: opacity 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
+.test-group {
+    animation: card-appear 0.2s ease both;
+    animation-delay: var(--appear-delay, 0ms);
 }
 
-.test-list-enter-from,
-.test-list-leave-to {
-    opacity: 0;
-}
+@keyframes card-appear {
+    from {
+        opacity: 0;
+    }
 
-.test-list-leave-active {
-    position: absolute;
-    width: 100%;
-    pointer-events: none;
+    to {
+        opacity: 1;
+    }
 }
 
 .record-switch-enter-active,

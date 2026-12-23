@@ -275,7 +275,7 @@ const matchLabel = computed(() => {
         gap: 6px;
         margin-bottom: 10px;
         font-size: 11px;
-        font-weight: 650;
+        font-weight: 600;
 
         i {
             width: 6px;
@@ -467,8 +467,8 @@ const matchLabel = computed(() => {
     }
 
     &__item--matched {
-        color: #42da77;
-        font-weight: 650;
+        color: #33d46c;
+        font-weight: 580;
     }
 
     &__count {

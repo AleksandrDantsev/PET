@@ -81,6 +81,7 @@ const ch = {
             branch: string;
             manager: string;
             holding?: string;
+            status: string;
         }
     > | null {
         if (!data?.values) return null;
@@ -89,10 +90,11 @@ const ch = {
 
         if (!columnsData) return null;
 
-        const clients = columnsData["КЛИЕНТЫ1"];
-        const branches = columnsData["ФИЛИАЛ1"];
-        const managers = columnsData["МЕНЕДЖЕРЫ КЛИЕНТОВ1"];
-        const holding = columnsData["ХОЛДИНГ1"];
+        const clients = columnsData["КЛИЕНТЫ"];
+        const branches = columnsData["ФИЛИАЛ"];
+        const managers = columnsData["МЕНЕДЖЕРЫ КЛИЕНТОВ"];
+        const holding = columnsData["ХОЛДИНГ"];
+        const status = columnsData["СТАТУС КЛИЕНТА"];
 
         if (!clients || !branches || !managers) return null;
 
@@ -100,6 +102,7 @@ const ch = {
             branch: string;
             manager: string;
             holding?: string;
+            status: string;
         };
 
         const grouped = new Map<string, Contragent[]>();
@@ -118,6 +121,7 @@ const ch = {
             const entry: Contragent = {
                 branch: String(branches[index] ?? ""),
                 manager: String(managers[index] ?? ""),
+                status: String(status?.[index] ?? "").trim(),
             };
 
             if (holding) {
@@ -149,6 +153,7 @@ const ch = {
                 result[client] = entries[0];
             }
         });
+
         return result;
     },
 

@@ -480,14 +480,14 @@ const {
                         </div>
 
                         <div class="kpi__item">
-                            <span class="kpi__label">Средняя цена</span>
+                            <span class="kpi__label">Средняя цена (за кор.)</span>
                             <strong class="kpi__value">
                                 {{ formatMoney(priceStats?.averagePrice ?? 0) }}
                             </strong>
                         </div>
 
                         <div class="kpi__item">
-                            <span class="kpi__label">Постоянных клиентов</span>
+                            <span class="kpi__label">Постоянных клиентов (>=2 отгрузок)</span>
                             <strong class="kpi__value">{{ repeatClientsCount }}</strong>
                         </div>
 
